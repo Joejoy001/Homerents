@@ -30,7 +30,7 @@ before(async () => {
   grant usage on schema storage to anon,authenticated;
   grant select on storage.objects to anon,authenticated;
  `);
- for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  await db.exec(`
   insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
   insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
@@ -55,9 +55,9 @@ before(async () => {
  `);
 });
 after(async () => { await db.close(); });
-test('all 15 application tables have RLS', async () => {
+test('all 16 application tables have RLS', async () => {
  const {rows} = await db.query("select relname,relrowsecurity from pg_class where relnamespace='public'::regnamespace and relkind='r'");
- assert.equal(rows.length,15); assert.ok(rows.every(row=>row.relrowsecurity));
+ assert.equal(rows.length,16); assert.ok(rows.every(row=>row.relrowsecurity));
 });
 test('anonymous clients cannot read records or call owner RPCs', async () => {
  for (const statement of ['select * from public.properties','select * from public.stays','select * from public.owner_tenant_names()']) await assert.rejects(as('anon',null,statement),denied);
@@ -101,11 +101,12 @@ test('agent can change status and availability, but not labels or rent', async (
 test('owner cannot write their own unit', async () => {
  assert.deepEqual(await who(ownerA,`update public.units set status='rented' where id='${unitA}' returning id`),[]);
 });
-test('agent can enter pending cash but cannot enter transfer or confirm any payment directly', async () => {
- const insert = method => `insert into public.payments(stay_id,unit_id,amount,total_charged,method,reference,entered_by) values ('${stayA}','${unitA}',10000,10000,'${method}','new-${method}','${agent}') returning status`;
- assert.deepEqual(await who(agent,insert('cash')),[{status:'pending'}]);
- await assert.rejects(who(agent,insert('transfer')),denied);
+test('agent can enter pending cash through the RPC, but cannot enter transfer or edit payments directly', async () => {
+ const record=method=>`select public.record_manual_payment('${stayA}',1,'${method}','bank-17','${uuid(701)}') as id`;
+ assert.equal((await who(agent,record('cash'))).length,1);
+ await assert.rejects(who(agent,record('transfer')),denied);
  await assert.rejects(who(agent,"update public.payments set status='paid' where reference='paid-b'"),denied);
+ await assert.rejects(who(agent,`insert into public.payments(stay_id,unit_id,amount,total_charged,method,reference,entered_by) values ('${stayA}','${unitA}',1,1,'cash','manual','${agent}')`),denied);
  assert.deepEqual((await list(agent,'payments')).map(row=>row.method),['cash']);
 });
 test('admins can record a payout, but cannot spoof its recorded_by actor', async () => {
@@ -189,3 +190,73 @@ test('unit labels and owner property names are case-insensitively unique', async
  await assert.rejects(who(manager,`insert into public.properties(owner_id,name,address) values ('${orgA}','test a','different')`),{code:'23505'});
  await assert.rejects(who(manager,`insert into public.units(property_id,unit_label,unit_type,billing_cycle,amount) values ('${propA}','a1','regular','monthly',100)`),{code:'23505'});
 });
+
+async function paymentTransaction(work){
+ await db.exec('begin');
+ try {
+  const actor=async id=>{await db.exec('set local role authenticated');await db.query("select set_config('request.jwt.claim.sub',$1,true)",[id]);};
+  const service=async()=>{await db.exec('set local role service_role');await db.query("select set_config('request.jwt.claim.sub','',true)");};
+  const root=async()=>db.exec('reset role');
+  await work(actor,service,root);
+ }finally{await db.exec('rollback');}
+}
+const q=async (sql,params=[]) => (await db.query(sql,params)).rows;
+const manual=async (stay,method,req,ref=null,n=1)=> (await q('select public.record_manual_payment($1,$2,$3,$4,$5) as id',[stay,n,method,ref,req]))[0].id;
+const confirm=async id=> (await q('select public.confirm_manual_payment($1) as id',[id]))[0].id;
+const review=async id=> (await q('select public.review_agent_payment($1) as id',[id]))[0].id;
+
+test('cash confirmation atomically extends once, assigns an invoice, and enters admin review', async()=>paymentTransaction(async(actor,_service,root)=>{
+ await actor(agent);
+ const id=await manual(stayA,'cash',uuid(910),null,2);
+ assert.equal(await manual(stayA,'cash',uuid(910),null,2),id);
+ assert.equal((await q("select count(*)::int as n from public.payments where request_key=$1",[uuid(910)]))[0].n,1);
+ const beforePay=(await q('select status,amount,total_charged,invoice_number from public.payments where id=$1',[id]))[0];
+ assert.deepEqual(beforePay,{status:'pending',amount:'20000.00',total_charged:'20000.00',invoice_number:null});
+ await root();assert.equal((await q('select count(*)::int as n from public.invoice_jobs'))[0].n,0);
+ await actor(agent);assert.equal(await confirm(id),id);assert.equal(await confirm(id),id);
+ const paid=(await q('select status,confirmed_by,confirmed_by_agent,invoice_number,period_end_at from public.payments where id=$1',[id]))[0];
+ assert.equal(paid.status,'paid');assert.equal(paid.confirmed_by,agent);assert.equal(paid.confirmed_by_agent,true);assert.match(paid.invoice_number,/^INV-\d{6,}$/);
+ assert.equal(paid.period_end_at.toISOString(),'2027-02-01T11:00:00.000Z');
+ await actor(admin);await review(id);await review(id);
+ assert.equal((await q('select admin_reviewed_by from public.payments where id=$1',[id]))[0].admin_reviewed_by,admin);
+ await root();const jobs=await q('select payload from public.invoice_jobs where payment_id=$1',[id]);assert.equal(jobs.length,1);assert.equal(jobs[0].payload.tenant_email,'alpha@example.com');assert.equal(jobs[0].payload.total,20000);
+}));
+
+test('transfer can be recorded and confirmed by staff, not by agent; bank references cannot be reused', async()=>paymentTransaction(async(actor)=>{
+ await actor(admin);const id=await manual(stayA,'transfer',uuid(911),'bank-unique');
+ await db.exec('savepoint transfer_dupe');await assert.rejects(manual(stayA,'transfer',uuid(912),'BANK-UNIQUE'),{code:'23505'});await db.exec('rollback to savepoint transfer_dupe');
+ await actor(agent);await db.exec('savepoint transfer_deny');await assert.rejects(confirm(id),denied);await db.exec('rollback to savepoint transfer_deny');
+ await actor(admin);assert.equal(await confirm(id),id);assert.equal((await q('select confirmed_by_agent from public.payments where id=$1',[id]))[0].confirmed_by_agent,false);
+}));
+
+test('manager and agent cannot manually confirm Paystack transactions',async()=>{
+ const p=(await q("select id from public.payments where reference='paid-b'"))[0].id;
+ for (const id of [manager,admin,agent]) await assert.rejects(who(id,`select public.confirm_manual_payment('${p}')`),denied);
+});
+
+test('confirmation rejects a shortlet extension touching the next arrival, without charging or creating an invoice',async()=>paymentTransaction(async(actor,_service,root)=>{
+ await root();await q(`insert into public.stays(unit_id,occupant_id,status,start_at,expires_at) values ($1,$2,'upcoming','2026-12-02 11:00Z','2026-12-03 11:00Z')`,[unitB,guestA]);
+ await actor(admin);const id=await manual(stayB,'cash',uuid(913));
+ await db.exec('savepoint clash');await assert.rejects(confirm(id),{code:'23514'});await db.exec('rollback to savepoint clash');
+ assert.equal((await q('select status from public.payments where id=$1',[id]))[0].status,'pending');
+ await root();assert.equal((await q('select count(*)::int as n from public.invoice_jobs'))[0].n,0);
+}));
+
+test('calendar expiry handles month-end and leap-year while preserving noon Lagos',async()=>{
+ const [r]=await q(`select private.advance_expiry('2027-01-31 11:00Z','monthly',1) as month,private.advance_expiry('2028-02-29 11:00Z','yearly',1) as year`);
+ assert.equal(r.month.toISOString(),'2027-02-28T11:00:00.000Z');assert.equal(r.year.toISOString(),'2029-02-28T11:00:00.000Z');
+});
+
+test('invoices use service-only fenced leases, persist storage path, and never retry an uncertain send',async()=>paymentTransaction(async(actor,service,root)=>{
+ await actor(admin);await db.exec('savepoint denied_claim');await assert.rejects(q('select * from public.claim_invoice_jobs()'),denied);await db.exec('rollback to savepoint denied_claim');
+ const id=await manual(stayA,'cash',uuid(914));await confirm(id);
+ await service();const [job]=await q('select * from public.claim_invoice_jobs()');assert.equal(job.payment_id,id);
+ assert.deepEqual(await q('select * from public.claim_invoice_jobs()'),[]);
+ assert.equal((await q('select public.invoice_begin_send($1,$2) as ok',[job.job_id,uuid(915)]))[0].ok,false);
+ assert.equal((await q('select public.invoice_begin_send($1,$2) as ok',[job.job_id,job.lease_token]))[0].ok,true);
+ assert.equal((await q('select public.invoice_fail($1,$2,$3) as ok',[job.job_id,job.lease_token,'Gmail timeout']))[0].ok,true);
+ assert.deepEqual(await q('select * from public.claim_invoice_jobs()'),[]);
+ await root();assert.equal((await q('select state from public.invoice_jobs where id=$1',[job.job_id]))[0].state,'uncertain');
+ await service();assert.equal((await q('select public.invoice_finish($1,$2) as ok',[job.job_id,job.lease_token]))[0].ok,true);
+ await root();const [paid]=await q('select invoice_pdf_path,invoice_sent_at from public.payments where id=$1',[id]);assert.equal(paid.invoice_pdf_path,`payments/${id}.pdf`);assert.ok(paid.invoice_sent_at instanceof Date);
+}));

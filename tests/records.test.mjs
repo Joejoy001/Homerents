@@ -26,7 +26,7 @@ test('fixture SQL seeds 20 units, three owners and four cycles with safe emails;
  const db=new PGlite();
  try {
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create schema storage; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$ select null::uuid $$; create table storage.buckets(id text primary key,name text,public boolean);`);
-  for(const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql'])await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+  for(const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql'])await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
   const seed=await readFile(new URL('../supabase/seed.sql',import.meta.url),'utf8');await db.exec(seed);
   const rows=(await db.query(`select (select count(*)::int from owners) as owners,(select count(*)::int from units) as units,(select count(distinct billing_cycle)::int from units) as cycles,(select count(*)::int from units where unit_type='shortlet') as shortlets,(select count(*)::int from occupants where email not like '%@example.com') as real_emails,(select count(*)::int from auth.users) as accounts`)).rows;
   assert.deepEqual(rows,[{owners:3,units:20,cycles:4,shortlets:6,real_emails:0,accounts:0}]);

@@ -1,6 +1,6 @@
-# Homerents · Stage 2 / Records
+# Homerents · Stage 3 / Manual payments
 
-Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch contains the foundation and **Stage 2 records**. Payment confirmation, PDFs, Paystack, n8n automation, reminders and financial reports follow in later stages. Do not load real tenant information into the test environment.
+Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch contains the foundation, records and **Stage 3 manual payments and invoice automation**. Paystack, reminders and financial reports follow in later stages. Do not load real tenant information into the test environment.
 
 ## Local preview and tests
 
@@ -31,6 +31,13 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 
 `supabase/seed.sql` contains 3 owners, 3 properties and 20 units, including 6 shortlets over all four billing cycles. It creates no Auth accounts and uses `example.com` addresses. Do not seed production. After applying the migrations, follow your CLI's connection instructions and run `psql --single-transaction --set ON_ERROR_STOP=1 --file supabase/seed.sql` with the connection to the **test database** configured in your own terminal. The seed refuses to run if owners or occupants already exist. `npm run seed:generate` regenerates both the SQL and read-only demo fixture from `scripts/generate-seed.mjs`.
 
+## Stage 3 manual payments
+
+- Open **Payments → Record payment**. Select an active or upcoming stay, choose 1–120 billing cycles and select cash or bank transfer. Agents can only use cash. Amounts are calculated in the database at the unit rate, with no fees. A transfer needs the unique reference from the bank transaction. Verify the bank alert or statement before confirming it.
+- Confirmation marks the payment paid, extends the Lagos deadline using its original billing-cycle snapshot, assigns one invoice number, and queues the PDF and email together. Confirmations are idempotent. Agent cash confirmations go into **Agent review** for an admin or manager. Paystack cannot be marked paid manually.
+- Import and configure the two files described in [n8n/README.md](n8n/README.md) to run invoice automation. Invoices aren't sent just because the app is deployed. After the PDF is stored, permitted staff can download it from **History** via a 60-second signed URL if `SUPABASE_SERVICE_ROLE_KEY` is set server-side. The `invoices` bucket stays private. Do not enable the worker on a real account before running the test checklist.
+- This migration replaces the earlier direct draft insert with validated RPCs. Older pending rows created manually before Stage 3 lack the snapshot/request metadata and cannot be confirmed automatically; reconcile them with your manager rather than changing their status via SQL.
+
 ## Connect a fresh Supabase test project
 
 1. In the Supabase dashboard choose **New project** → use your existing organisation (or create a separate one if you want separate billing/ownership) → name it **homerents-test**. Choose a region appropriate for your operation. Generate and save the database password in your password manager; don't send it in chat or add it to Git. Check the displayed plan and cost before creating it.
@@ -57,24 +64,25 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key; the user session is constrained by database RLS | Yes |
 | `APP_ORIGIN` | Trusted canonical origin used to construct Auth recovery links | Not a secret; read server-side |
 | `HOMERENTS_DEMO_PREVIEW` | Optional `1` to enable the fictional preview locally; ignored on Vercel | No secrets; server-side |
+| `SUPABASE_SERVICE_ROLE_KEY` | Optional for staff invoice download signing | **No — privileged server secret only** |
 | `VERCEL_URL` | Vercel-supplied fallback for `APP_ORIGIN`, https assumed | Not a secret |
 
-No service-role key is needed by the Stage 1 web app. In future stages keep privileged credentials in the server or n8n credential store and never in `NEXT_PUBLIC_*`, Git or export files.
+Normal app sign-in and payment entry do not need a service-role key. For signing invoice downloads and running invoice jobs, keep privileged credentials only on the server or in n8n credentials, never in `NEXT_PUBLIC_*`, Git or exports.
 
 ## Upload and deploy a preview
 
-- Review branch: `stage-2-records` for `Joejoy001/Homerents`. If you receive the source ZIP, extract its contents at the checkout root (review before overwriting files), review the files, and use your authenticated Git session to commit and push:
+- Review branch: `stage-3-payments` for `Joejoy001/Homerents`. If you receive the source ZIP, extract its contents at the checkout root (review before overwriting files), review the files, and use your authenticated Git session to commit and push:
 
   ```sh
-  git switch -c stage-2-records
+  git switch -c stage-3-payments
   git add .
-  git commit -m "Build Homerents Stage 2 records"
-  git push -u origin stage-2-records
+  git commit -m "Build Homerents Stage 3 manual payments"
+  git push -u origin stage-3-payments
   ```
 
   If the review branch is already checked out, skip the `git switch` command. An empty GitHub repository may make the first pushed branch the default branch. Do not rely on a branch push to make a preview; explicitly select a preview deployment and leave production untouched.
 - On Vercel open the **homerents** project. Under **Settings → Git**, connect `Joejoy001/Homerents` after authorising the Vercel GitHub integration. Confirm the selected Vercel plan allows your intended business use before deploying. Set the three app variables for **Preview** only and deploy a preview. If setting the environment before you know the preview's URL, deploy first with the system origin fallback, then set the exact `APP_ORIGIN`, allowlist it in Supabase and redeploy. You can also use `vercel link` then `vercel` locally with the authenticated Vercel CLI, linked to the existing project, without `--prod`.
-- Verify anonymous `/workspace` redirects to sign-in, your test account can log in, and the recovery email opens the correct preview. Don't publish to production as part of Stage 2.
+- Verify anonymous `/workspace` redirects to sign-in, your test account can log in, and the recovery email opens the correct preview. Don't publish to production as part of Stage 3.
 
 ## Repository map
 
@@ -82,13 +90,13 @@ No service-role key is needed by the Stage 1 web app. In future stages keep priv
 - `lib/`, `proxy.ts` — Supabase SSR sessions and validated server actions.
 - `supabase/migrations/` — schema and indexes, scoped grants and RLS, owner-safe projections, audit logging and three private file buckets.
 - `tests/` — executable database permission and integrity tests with transactional fake fixtures and Stage 2 CSV/seed checks.
-- `n8n/` — future importable JSON exports and setup notes. No workflows are shipped in Stage 2.
+- `n8n/` — importable invoice and error workflow JSON files, plus setup notes.
 
 ## Important choices
 
 - Commission defaults to 9% of gross rent collected. Repairs affect what the owner is owed, not the commission. Statements store the historical rate and use an exclusive period end.
 - Auth roles live in database profiles; the client cannot grant itself a role. Owner projections expose current tenant names and paid rent, not contact details, payment references or capability tokens. Repair receipts and PDFs are private; signed download endpoints belong to their feature stages.
 - Pay tokens are random per stay, database-generated, and unreadable by normal authenticated clients. Tenant login isn't required for the planned pay page, which is not yet exposed.
-- Current database rules allow agents to change unit status and availability and to enter pending cash only. Confirmation/review transitions and repair writes remain closed to clients until their transactional workflows are implemented. No staff role can hard delete financial records.
+- Current database rules allow agents to change unit status and availability and to enter pending cash only. Payment confirmation and review use the database RPCs; direct payment edits and repair writes remain closed to clients. No staff role can hard delete financial records.
 - Later-stage decisions carried forward: restoring the old unit status on repair completion; counting all started billing cycles for arrears; one in-app admin notification per reminder plus one summary email per run; calendar months and quarters in `Africa/Lagos`. Stay deadlines already enforce noon Lagos time.
-- UI direction: a cream and amber palette, Manrope headings, DM Sans for forms, dark pill accents, a single architectural image, and a stacked mobile layout. UI UX Pro Max's local design tool and shadcn component guidance informed the layout and focus states. Remotion and Figma Context MCP were reviewed but are not app dependencies; this release needs neither motion video nor a Figma API connection.
+- UI direction: a cream and amber palette, Manrope headings, DM Sans for forms, dark pill accents, a single architectural image, and an orange split-screen sign-in. On mobile the artwork is a compact background above and behind the sign-in card, not a section below the form. UI UX Pro Max's local design tool and shadcn component guidance informed the layout and focus states. Remotion and Figma Context MCP were reviewed but are not app dependencies; this release needs neither motion video nor a Figma API connection.

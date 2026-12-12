@@ -4,7 +4,7 @@ import { Brand } from './brand';
 import { signOut } from '@/lib/auth-actions';
 import { display,type Role } from '@/lib/records-model';
 export function WorkspaceShell({ children,role,name,active,demo=false }:{children:React.ReactNode;role:Role;name:string;active:string;demo?:boolean}){
- const nav=[['properties','Properties'],...(role==='manager'?[['owners','Owners']]:[]),...(role!=='owner'?[['occupants','Occupants'],['stays','Stays']]:[])];
+ const nav=[['properties','Properties'],...(role==='manager'?[['owners','Owners']]:[]),...(role!=='owner'?[['occupants','Occupants'],['stays','Stays'],...(!demo?[['payments','Payments']]:[])]:[])];
  const base=demo?'/records-preview':'/workspace';
  return <div className="desk-bg"><div className="desk"><header className="desk-header">
   <div className="desk-brand"><details className="mobile-menu"><summary aria-label="Open navigation"><Menu size={17}/></summary><nav aria-label="Mobile workspace">{nav.map(([key,label])=><Link key={key} aria-current={active===key?'page':undefined} href={demo?`${base}?section=${key}`:`${base}/${key}`}>{label}</Link>)}</nav></details><Brand/></div>

@@ -1,0 +1,90 @@
+{
+  "name": "Homerents - Invoice error handler",
+  "nodes": [
+    {
+      "id": "7fcad980-9b9f-422d-9430-000000000021",
+      "name": "Workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7fcad980-9b9f-422d-9430-000000000022",
+      "name": "Prepare failure summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const address=value=>typeof value==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+.[A-Za-z]{2,}$/.test(value)&&value.length<=254;\nconst from=$vars.HOMERENTS_FROM_EMAIL,to=$vars.HOMERENTS_MANAGER_EMAIL;if(!address(from)||!address(to))throw Error('Configure the workflow sender and manager email.');\nconst raw=message=>Buffer.from([`From: ${from}`,`To: ${to}`,'Subject: Homerents workflow alert','MIME-Version: 1.0','Content-Type: text/plain; charset=UTF-8','','Workflow: Homerents - Invoice',message,''].join('\\r\\n'),'utf8').toString('base64url');\nconst event=$input.first().json;const execution=String(event.execution?.id||'unknown').replace(/[^0-9A-Za-z_-]/g,'').slice(0,48);const step=String(event.execution?.lastNodeExecuted||'workflow start').replace(/[^0-9A-Za-z _-]/g,'').slice(0,70);return [{json:{raw:raw('Execution '+execution+' failed at '+step+'. Check the workflow and invoice state. Raw errors are intentionally omitted from email.')}}];"
+      }
+    },
+    {
+      "id": "7fcad980-9b9f-422d-9430-000000000023",
+      "name": "Send error summary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({raw:$json.raw}) }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Workflow error": {
+      "main": [
+        [
+          {
+            "node": "Prepare failure summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare failure summary": {
+      "main": [
+        [
+          {
+            "node": "Send error summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Lagos",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}
