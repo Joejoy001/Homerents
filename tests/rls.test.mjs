@@ -1,0 +1,149 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+const db = new PGlite();
+const uuid = i => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
+const [manager, admin, agent, ownerA, ownerB, noProfile] = [1,2,3,4,5,6].map(uuid);
+const [orgA,orgB,propA,propB,unitA,unitB,guestA,guestB,stayA,stayB] = [10,11,20,21,30,31,40,41,50,51].map(uuid);
+const lit = value => `'${value}'`;
+async function as(role, id, sql) {
+ await db.exec(`begin; set local role ${role};`);
+ try { await db.query(`select set_config('request.jwt.claim.sub',$1,true)`, [id ?? '']); return (await db.query(sql)).rows; }
+ finally { await db.exec('rollback'); }
+}
+const who = (id,sql) => as('authenticated',id,sql);
+const list = (id,table) => who(id,`select * from public.${table} order by id`);
+const denied = {code:'42501'};
+before(async () => {
+ // Embedded PostgreSQL: real privileges, RLS and triggers. Minimal test doubles
+ // only for the Supabase-managed Auth identity accessor and Storage catalogs.
+ await db.exec(`
+  create role anon; create role authenticated; create role service_role bypassrls;
+  create schema auth; create schema storage;
+  create table auth.users(id uuid primary key);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+  grant usage on schema auth to anon,authenticated,service_role;
+  create table storage.buckets(id text primary key,name text not null,public boolean not null);
+  create table storage.objects(id uuid, bucket_id text references storage.buckets(id), name text);
+  alter table storage.objects enable row level security;
+  grant usage on schema storage to anon,authenticated;
+  grant select on storage.objects to anon,authenticated;
+ `);
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ await db.exec(`
+  insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
+  insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
+  insert into profiles(id,full_name,email,role,owner_id) values
+    ('${manager}','Test Manager','manager@example.com','manager',null), ('${admin}','Test Admin','admin@example.com','admin',null),
+    ('${agent}','Test Agent','agent@example.com','agent',null), ('${ownerA}','Owner Alpha','a@example.com','owner','${orgA}'),
+    ('${ownerB}','Owner Beta','b@example.com','owner','${orgB}');
+  insert into properties(id,owner_id,name,address) values ('${propA}','${orgA}','Test A','Fake Address A'),('${propB}','${orgB}','Test B','Fake Address B');
+  insert into units(id,property_id,unit_label,unit_type,billing_cycle,amount) values ('${unitA}','${propA}','A1','regular','monthly',10000),('${unitB}','${propB}','B1','shortlet','daily',20000);
+  insert into occupants(id,full_name,email,phone) values ('${guestA}','Tenant Alpha','alpha@example.com','fake A'),('${guestB}','Tenant Beta','beta@example.com','fake B');
+  insert into stays(id,unit_id,occupant_id,status,start_at,expires_at) values ('${stayA}','${unitA}','${guestA}','active','2026-11-01 11:00Z','2026-12-01 11:00Z'),('${stayB}','${unitB}','${guestB}','active','2026-11-30 11:00Z','2026-12-01 11:00Z');
+  insert into payments(stay_id,unit_id,method,status,amount,total_charged,reference,paid_at,confirmed_at) values
+    ('${stayA}','${unitA}','cash','paid',10000,10000,'paid-a',now(),now()),('${stayB}','${unitB}','paystack','paid',20000,20000,'paid-b',now(),now());
+  insert into payments(stay_id,unit_id,method,amount,total_charged,reference) values ('${stayA}','${unitA}','transfer',10000,10000,'pending-a');
+  insert into repairs(unit_id,reported_by,description) values ('${unitA}','${agent}','Fix A'),('${unitB}','${agent}','Fix B');
+  insert into payouts(owner_id,type,amount,paid_at,method,reference,recorded_by) values
+    ('${orgA}','owner_payout',1000,now(),'transfer','payout-a','${admin}'),('${orgB}','owner_payout',1000,now(),'transfer','payout-b','${admin}'),(null,'management_fee',1000,now(),'transfer','payout-fee','${admin}');
+  insert into statements(owner_id,period_start,period_end,rent_collected,commission_rate,commission_amount,repairs_total,amount_owed) values
+    ('${orgA}','2026-10-01','2027-01-01',10000,.09,900,500,8600),('${orgB}','2026-10-01','2027-01-01',20000,.09,1800,500,17700);
+  insert into notifications(recipient_role,message) values ('admin','Test reminder');
+  insert into storage.objects(id,bucket_id,name) values (gen_random_uuid(),'receipts','fake');
+ `);
+});
+after(async () => { await db.close(); });
+test('all 15 application tables have RLS', async () => {
+ const {rows} = await db.query("select relname,relrowsecurity from pg_class where relnamespace='public'::regnamespace and relkind='r'");
+ assert.equal(rows.length,15); assert.ok(rows.every(row=>row.relrowsecurity));
+});
+test('anonymous clients cannot read records or call owner RPCs', async () => {
+ for (const statement of ['select * from public.properties','select * from public.stays','select * from public.owner_tenant_names()']) await assert.rejects(as('anon',null,statement),denied);
+});
+test('both owners only see their own properties and units', async () => {
+ for(const [owner,prop,unit] of [[ownerA,propA,unitA],[ownerB,propB,unitB]]) {
+  assert.deepEqual((await list(owner,'properties')).map(r=>r.id),[prop]);
+  assert.deepEqual((await list(owner,'units')).map(r=>r.id),[unit]);
+ }
+});
+test('owners see only their own payouts and statements, never management fees', async () => {
+ for(const [owner,org] of [[ownerA,orgA],[ownerB,orgB]]) for(const table of ['payouts','statements']) assert.deepEqual((await list(owner,table)).map(r=>r.owner_id),[org]);
+ assert.equal((await list(admin,'payouts')).length,3);
+ assert.equal((await list(admin,'statements')).length,2);
+});
+test('owner sees tenant name only — no contact information, occupant IDs or raw stays', async () => {
+ assert.deepEqual(await who(ownerA,'select * from public.owner_tenant_names()'),[{stay_id:stayA,unit_id:unitA,tenant_name:'Tenant Alpha'}]);
+ assert.equal((await who(ownerB,'select * from public.owner_tenant_names()'))[0].tenant_name,'Tenant Beta');
+ assert.deepEqual(await list(ownerA,'occupants'),[]);
+ assert.deepEqual(await who(ownerA,'select id,occupant_id from public.stays'),[]);
+});
+test('no authenticated client can read stay capability tokens', async () => {
+ for(const id of [ownerA,agent,admin,manager]) await assert.rejects(who(id,'select pay_token from public.stays'),denied);
+});
+test('owner rent and repairs projections exclude other owners and private metadata', async () => {
+ const rent = await who(ownerA,'select * from public.owner_paid_rent()');
+ assert.equal(rent.length,1); assert.equal(rent[0].unit_id,unitA); assert.equal(rent[0].amount,'10000.00');
+ assert.deepEqual(Object.keys(rent[0]).sort(),['amount','paid_at','unit_id']);
+ const repairs = await who(ownerA,'select * from public.owner_repairs()');
+ assert.equal(repairs.length,1); assert.equal(repairs[0].unit_id,unitA); assert.ok(!('receipt_path' in repairs[0]));
+ assert.deepEqual(await list(ownerA,'payments'),[]); assert.deepEqual(await list(ownerA,'repairs'),[]);
+});
+test('agent cannot read payouts or statements despite existing rows', async () => {
+ assert.deepEqual(await list(agent,'payouts'),[]); assert.deepEqual(await list(agent,'statements'),[]);
+});
+test('agent can change status and availability, but not labels or rent', async () => {
+ assert.deepEqual(await who(agent,`update public.units set status='under_fixing',available_from='2026-12-20' where id='${unitA}' returning status`),[{status:'under_fixing'}]);
+ for(const set of ["unit_label='changed'","amount=1"]) await assert.rejects(who(agent,`update public.units set ${set} where id='${unitA}' returning id`),denied);
+ assert.equal((await who(manager,`update public.units set amount=15000 where id='${unitA}' returning id`)).length,1);
+});
+test('owner cannot write their own unit', async () => {
+ assert.deepEqual(await who(ownerA,`update public.units set status='rented' where id='${unitA}' returning id`),[]);
+});
+test('agent can enter pending cash but cannot enter transfer or confirm any payment directly', async () => {
+ const insert = method => `insert into public.payments(stay_id,unit_id,amount,total_charged,method,reference,entered_by) values ('${stayA}','${unitA}',10000,10000,'${method}','new-${method}','${agent}') returning status`;
+ assert.deepEqual(await who(agent,insert('cash')),[{status:'pending'}]);
+ await assert.rejects(who(agent,insert('transfer')),denied);
+ await assert.rejects(who(agent,"update public.payments set status='paid' where reference='paid-b'"),denied);
+ assert.deepEqual((await list(agent,'payments')).map(row=>row.method),['cash']);
+});
+test('admins can record a payout, but cannot spoof its recorded_by actor', async () => {
+ const insert = id => `insert into public.payouts(owner_id,type,amount,paid_at,method,reference,recorded_by) values ('${orgA}','owner_payout',500,now(),'transfer','temporary','${id}') returning reference`;
+ assert.deepEqual(await who(admin,insert(admin)),[{reference:'temporary'}]);
+ await assert.rejects(who(admin,insert(manager)),denied);
+ await assert.rejects(who(agent,insert(agent)),denied);
+});
+test('self-escalation and owner linkage changes are forbidden', async () => {
+ await assert.rejects(who(agent,`update public.profiles set role='manager' where id='${agent}'`),denied);
+ await assert.rejects(who(ownerA,`update public.profiles set owner_id='${orgB}' where id='${ownerA}'`),denied);
+ assert.equal((await list(agent,'profiles')).length,1);
+ assert.deepEqual(await list(noProfile,'units'),[]);
+});
+test('settings and owner records are manager-only', async () => {
+ for (const id of [ownerA,admin,agent]) for (const table of ['settings','owners']) assert.deepEqual(await list(id,table),[]);
+ assert.equal((await list(manager,'owners')).length,2); assert.ok((await list(manager,'settings')).length > 0);
+});
+test('financial records cannot be deleted even via service role', async () => {
+ for (const table of ['payments','payouts','statements']) {
+   await assert.rejects(who(manager,`delete from public.${table}`),denied);
+   await assert.rejects(as('service_role',null,`delete from public.${table}`),denied);
+ }
+});
+test('manager audit contains field names only and authenticated actors; agents cannot read audit', async () => {
+ assert.deepEqual(await list(agent,'audit_events'),[]);
+ await db.exec(`begin; set local role authenticated; select set_config('request.jwt.claim.sub','${manager}',true); update public.units set amount=11000 where id='${unitA}';`);
+ try {
+  const {rows} = await db.query(`select actor_id, changed_fields from public.audit_events where entity_id='${unitA}' and action='UPDATE'`);
+  assert.deepEqual(rows,[{actor_id:manager,changed_fields:['amount']}]);
+ } finally { await db.exec('rollback'); }
+});
+test('all file buckets are private with no application user object access yet', async () => {
+ const {rows} = await db.query('select id,public from storage.buckets order by id');
+ assert.deepEqual(rows,[{id:'invoices',public:false},{id:'receipts',public:false},{id:'statements',public:false}]);
+ assert.deepEqual(await who(ownerA,'select * from storage.objects'),[]);
+});
+test('every stay deadline must be noon Lagos time', async () => {
+ await assert.rejects(who(admin,`update public.stays set expires_at='2027-01-01 12:00Z' where id='${stayA}'`),{code:'23514'});
+ assert.equal((await who(admin,`update public.stays set expires_at='2027-01-01 11:00Z' where id='${stayA}' returning id`)).length,1);
+});

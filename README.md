@@ -1,0 +1,78 @@
+# Homerents · Stage 1 / Foundation
+
+Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch is the **foundation only**. Property screens, payment confirmation, PDFs, Paystack, n8n automation, reminders and reports follow in later stages. Do not load real tenant information into the test environment.
+
+## Local preview and tests
+
+Use **Node.js 22** and npm.
+
+```sh
+npm ci
+npm test          # embedded PostgreSQL; no cloud credentials needed
+npm run typecheck
+npm run build
+npm run dev
+```
+
+Open `http://localhost:3000`. Without Supabase configuration, the login and recovery screens are reviewable, but sign-in and sending email are disabled. There is no mock session or demo password. The RLS suite runs the shipped migrations against PostgreSQL via PGlite and supplies minimal substitutes for Supabase-managed Auth identity and Storage metadata. It is not a hosted Auth, PostgREST or Storage integration test.
+
+## Connect a fresh Supabase test project
+
+1. In the Supabase dashboard choose **New project** → use your existing organisation (or create a separate one if you want separate billing/ownership) → name it **homerents-test**. Choose a region appropriate for your operation. Generate and save the database password in your password manager; don't send it in chat or add it to Git. Check the displayed plan and cost before creating it.
+2. Apply the two SQL migrations from `supabase/migrations` in filename order. With the Supabase CLI and an authenticated account this is `supabase link --project-ref <your-test-project-ref>` followed by `supabase db push`. If asked for the DB password, enter it in your own terminal. Use the new project, not any pre-existing production database.
+3. In Supabase Auth settings, disable public sign-ups and enable email/password. Under **URL Configuration**, set the Site URL to the exact site origin and allow `<origin>/auth/confirm` for each environment you actually use (no broad wildcard). For local development the origin is `http://localhost:3000`.
+4. In Auth email templates set the **Reset password** link to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}`. The app rejects invalid tokens and uses a fixed local redirect, not a caller-supplied destination. Configure a supported Auth email sender/SMTP for external test addresses before testing recovery; this is account recovery email, not payment/reminder email. Business invoices, reminders and statements will be sent through n8n.
+5. Under Authentication → Users, add a test user whose email you control. In your project's **SQL Editor**, provision their manager profile using the exact Auth user UUID from that row:
+
+   ```sql
+   insert into public.profiles (id, full_name, email, role)
+   select id, 'Test Manager', email, 'manager'
+   from auth.users
+   where id = '<paste the actual Auth user UUID here>'::uuid;
+   ```
+
+   Verify one row was inserted. Anonymous signup and self-assigned roles aren't supported. An owner profile also needs an existing `owner_id`. Manager-driven owner provisioning comes in a later stage.
+6. Copy `.env.example` to `.env.local`, fill in the project URL and publishable key, restart Next.js, then verify sign-in, sign-out and a real password reset using the test account. Keep the preview isolated until this smoke test passes.
+
+### Stage 1 environment variables
+
+| Name | Used for | Safe for browser? |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Yes |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key; the user session is constrained by database RLS | Yes |
+| `APP_ORIGIN` | Trusted canonical origin used to construct Auth recovery links | Not a secret; read server-side |
+| `VERCEL_URL` | Vercel-supplied fallback for `APP_ORIGIN`, https assumed | Not a secret |
+
+No service-role key is needed by the Stage 1 web app. In future stages keep privileged credentials in the server or n8n credential store and never in `NEXT_PUBLIC_*`, Git or export files.
+
+## Upload and deploy a preview
+
+- Review branch: `stage-1-foundation` for `Joejoy001/Homerents`. If you receive the source ZIP, extract it into a checkout of the repo (not on top of someone else's work), review the files, and use your authenticated Git session to commit and push:
+
+  ```sh
+  git switch -c stage-1-foundation
+  git add .
+  git commit -m "Build Homerents Stage 1 foundation"
+  git push -u origin stage-1-foundation
+  ```
+
+  If the review branch is already checked out, skip the `git switch` command. An empty GitHub repository may make the first pushed branch the default branch. Do not rely on a branch push to make a preview; explicitly select a preview deployment and leave production untouched.
+- On Vercel open the **homerents** project. Under **Settings → Git**, connect `Joejoy001/Homerents` after authorising the Vercel GitHub integration. Confirm the selected Vercel plan allows your intended business use before deploying. Set the three app variables for **Preview** only and deploy a preview. If setting the environment before you know the preview's URL, deploy first with the system origin fallback, then set the exact `APP_ORIGIN`, allowlist it in Supabase and redeploy. You can also use `vercel link` then `vercel` locally with the authenticated Vercel CLI, linked to the existing project, without `--prod`.
+- Verify anonymous `/workspace` redirects to sign-in, your test account can log in, and the recovery email opens the correct preview. Don't publish to production as part of Stage 1.
+
+## Repository map
+
+- `app/`, `components/` — sign in, account recovery, protected role-aware landing page and responsive styles.
+- `lib/`, `proxy.ts` — Supabase SSR sessions and validated server actions.
+- `supabase/migrations/` — schema and indexes, scoped grants and RLS, owner-safe projections, audit logging and three private file buckets.
+- `tests/` — executable database permission and integrity tests with transactional fake fixtures; not the Stage 2 seed.
+- `n8n/` — future importable JSON exports and setup notes. No workflows are shipped in Stage 1.
+
+## Important choices
+
+- Commission defaults to 9% of gross rent collected. Repairs affect what the owner is owed, not the commission. Statements store the historical rate and use an exclusive period end.
+- Auth roles live in database profiles; the client cannot grant itself a role. Owner projections expose current tenant names and paid rent, not contact details, payment references or capability tokens. Repair receipts and PDFs are private; signed download endpoints belong to their feature stages.
+- Pay tokens are random per stay, database-generated, and unreadable by normal authenticated clients. Tenant login isn't required for the planned pay page, which is not yet exposed.
+- Current database rules allow agents to change unit status and availability and to enter pending cash only. Confirmation/review transitions and repair writes remain closed to clients until their transactional workflows are implemented. No staff role can hard delete financial records.
+- Later-stage decisions carried forward: restoring the old unit status on repair completion; counting all started billing cycles for arrears; one in-app admin notification per reminder plus one summary email per run; calendar months and quarters in `Africa/Lagos`. Stay deadlines already enforce noon Lagos time.
+- UI direction: a cream and amber palette, Manrope headings, DM Sans for forms, dark pill accents, a single architectural image, and a stacked mobile layout. UI UX Pro Max's local design tool and shadcn component guidance informed the layout and focus states. Remotion and Figma Context MCP were reviewed but are not app dependencies; this release needs neither motion video nor a Figma API connection.
