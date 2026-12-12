@@ -1,0 +1,16 @@
+'use client';
+import { useActionState, useState } from 'react';
+import Link from 'next/link';
+import { ArrowLeft, ArrowUpFromLine, Check, FileSpreadsheet, Save } from 'lucide-react';
+import { endStay,importUnits,saveRecord } from '@/lib/record-actions';
+export type Field={name:string;label:string;type?:string;hint?:string;value?:string;options?:{value:string;label:string}[];required?:boolean;min?:string;max?:string;step?:string;maxLength?:number};
+function Notice({error,success}:{error?:string;success?:string}){return <>{error&&<p className="form-alert" role="alert">{error}</p>}{success&&<p className="form-status" role="status"><Check size={16}/>{success}</p>}</>;}
+export function RecordForm({fields,section,id,canEnd}:{fields:Field[];section:string;id:string;canEnd:boolean}){
+ const [state,save,pending]=useActionState(saveRecord,{});const [endState,finish,ending]=useActionState(endStay,{});const [armed,setArmed]=useState(false);
+ return <><form action={save} className="record-form"><input type="hidden" name="section" value={section}/><input type="hidden" name="id" value={id}/><div className="record-fields">{fields.map(f=><label key={f.name}>{f.label}{f.required!==false&&<span aria-hidden="true"> *</span>}{f.options?<select name={f.name} defaultValue={f.value||''} required={f.required!==false}><option value="" disabled>Select {f.label.toLowerCase()}</option>{f.options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>:<input name={f.name} type={f.type||'text'} defaultValue={f.value||''} required={f.required!==false} min={f.min} max={f.max} step={f.step} maxLength={f.maxLength}/ >}{f.hint&&<small>{f.hint}</small>}</label>)}</div><Notice {...state}/><div className="records-actions"><Link className="desk-button secondary" href={`/workspace/${section}`}><ArrowLeft size={15}/>Cancel</Link><button className="desk-button" type="submit" disabled={pending||ending}><Save size={15}/>{pending?'Saving…':'Save record'}</button></div></form>
+ {canEnd&&<div className="end-section"><h3>End this stay</h3><p>This records checkout now, in Lagos time. It does not independently change the unit’s status.</p>{armed?<form action={finish}><input type="hidden" name="id" value={id}/><Notice {...endState}/><div className="records-actions"><button className="desk-button secondary" type="button" onClick={()=>setArmed(false)}>Cancel</button><button className="desk-button danger" type="submit" disabled={ending||pending}>{ending?'Ending…':'Confirm end stay'}</button></div></form>:<button type="button" className="desk-button danger" onClick={()=>setArmed(true)}>End stay</button>}</div>}</>;
+}
+export function ImportForm(){
+ const [state,action,pending]=useActionState(importUnits,{});
+ return <form action={action} className="record-form"><label className="file-upload"><FileSpreadsheet size={24}/><strong>Choose a CSV file</strong><span>UTF-8 CSV · Up to 500 rows · 250 KB maximum</span><input type="file" name="csv" accept=".csv,text/csv" required/></label><Notice {...state}/><div className="records-actions"><Link className="desk-button secondary" href="/workspace/properties">Back to properties</Link><button type="submit" className="desk-button" disabled={pending}><ArrowUpFromLine size={16}/>{pending?'Importing…':'Import properties & units'}</button></div></form>;
+}

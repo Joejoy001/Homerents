@@ -30,7 +30,7 @@ before(async () => {
   grant usage on schema storage to anon,authenticated;
   grant select on storage.objects to anon,authenticated;
  `);
- for (const file of ['20261212000100_schema.sql','20261212000200_access.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  await db.exec(`
   insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
   insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
@@ -146,4 +146,46 @@ test('all file buckets are private with no application user object access yet', 
 test('every stay deadline must be noon Lagos time', async () => {
  await assert.rejects(who(admin,`update public.stays set expires_at='2027-01-01 12:00Z' where id='${stayA}'`),{code:'23514'});
  assert.equal((await who(admin,`update public.stays set expires_at='2027-01-01 11:00Z' where id='${stayA}' returning id`)).length,1);
+});
+
+test('staff can edit occupant records; owners cannot write them', async () => {
+ for (const staff of [manager,admin,agent]) {
+  const rows=await who(staff,`update public.occupants set full_name='Updated name' where id='${guestA}' returning full_name`);
+  assert.deepEqual(rows,[{full_name:'Updated name'}]);
+ }
+ assert.deepEqual(await who(ownerA,`update public.occupants set full_name='Forbidden' where id='${guestA}' returning id`),[]);
+});
+test('an agent can end an active stay once; owners cannot end their own stays', async () => {
+ assert.deepEqual(await who(ownerA,`select public.end_active_stay('${stayA}') as id`),[{id:null}]);
+ await db.exec(`begin; set local role authenticated; select set_config('request.jwt.claim.sub','${agent}',true);`);
+ try {
+  const {rows}=await db.query(`select public.end_active_stay('${stayA}') as id`);
+  assert.deepEqual(rows,[{id:stayA}]);
+  const status=await db.query(`select status,ended_at from public.stays where id='${stayA}'`);
+  assert.equal(status.rows[0].status,'ended'); assert.ok(status.rows[0].ended_at instanceof Date);
+  const repeated=await db.query(`select public.end_active_stay('${stayA}') as id`);
+  assert.deepEqual(repeated.rows,[{id:null}]);
+  await assert.rejects(db.query(`update public.stays set status='active',ended_at=null where id='${stayA}'`),{code:'23514'});
+ } finally { await db.exec('rollback'); }
+});
+const sampleImport={owner_id:orgA,property_name:'CSV New Court',property_address:'Fake address',unit_label:'C1',unit_type:'shortlet',billing_cycle:'daily',amount:'120000.25',status:'available'};
+test('manager can import multiple units into a new property, staff and owner cannot', async () => {
+ const data=JSON.stringify([sampleImport,{...sampleImport,unit_label:'C2'}]);
+ const sql=`select public.import_property_units('${data}'::jsonb) as count`;
+ assert.deepEqual(await who(manager,sql),[{count:2}]);
+ for(const id of [admin,agent,ownerA,noProfile])await assert.rejects(who(id,sql),denied);
+ await assert.rejects(as('anon',null,sql),denied);
+});
+test('CSV import rolls back the entire batch on an existing unit conflict', async () => {
+ const duplicate={...sampleImport,property_name:'Test A',property_address:'Fake Address A',unit_label:'a1'};
+ await db.exec(`begin; set local role authenticated; select set_config('request.jwt.claim.sub','${manager}',true); savepoint upload;`);
+ try {
+  await assert.rejects(db.query('select public.import_property_units($1::jsonb)',[JSON.stringify([sampleImport,duplicate])]),{code:'23505'});
+  await db.exec('rollback to savepoint upload');
+  const {rows}=await db.query("select id from public.properties where name='CSV New Court'");assert.deepEqual(rows,[]);
+ } finally {await db.exec('rollback');}
+});
+test('unit labels and owner property names are case-insensitively unique', async () => {
+ await assert.rejects(who(manager,`insert into public.properties(owner_id,name,address) values ('${orgA}','test a','different')`),{code:'23505'});
+ await assert.rejects(who(manager,`insert into public.units(property_id,unit_label,unit_type,billing_cycle,amount) values ('${propA}','a1','regular','monthly',100)`),{code:'23505'});
 });

@@ -1,6 +1,6 @@
-# Homerents · Stage 1 / Foundation
+# Homerents · Stage 2 / Records
 
-Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch is the **foundation only**. Property screens, payment confirmation, PDFs, Paystack, n8n automation, reminders and reports follow in later stages. Do not load real tenant information into the test environment.
+Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch contains the foundation and **Stage 2 records**. Payment confirmation, PDFs, Paystack, n8n automation, reminders and financial reports follow in later stages. Do not load real tenant information into the test environment.
 
 ## Local preview and tests
 
@@ -16,10 +16,25 @@ npm run dev
 
 Open `http://localhost:3000`. Without Supabase configuration, the login and recovery screens are reviewable, but sign-in and sending email are disabled. There is no mock session or demo password. The RLS suite runs the shipped migrations against PostgreSQL via PGlite and supplies minimal substitutes for Supabase-managed Auth identity and Storage metadata. It is not a hosted Auth, PostgREST or Storage integration test.
 
+## Review Stage 2 without live data
+
+Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or follow **Explore fictional records** from the sign-in screen. This optional read-only UI preview uses only the checked-in fictional fixture, not Supabase or a mock sign-in. It is disabled by default and explicitly unavailable on Vercel. Real workspace routes require authentication in every environment.
+
+## Stage 2 records and CSV
+
+- Managers maintain owners, properties and units; managers, admins and agents maintain occupants and stays; agents can change unit status and availability. An owner's view is read-only and tenant names come from the existing limited owner projection. Stage 2 does not invite owners or grant them accounts automatically.
+- On **Properties → Import CSV**, download the template. Copy an existing owner UUID from the **Owners** register. Use one row per unit, plain decimal naira, `regular` or `shortlet`, `daily`, `weekly`, `monthly` or `yearly`, and optional `available_from` in `YYYY-MM-DD`. Blank status means `available`. The batch is limited to 500 rows and 250 KB; all rows succeed or none are applied.
+- Import reuses a property with the same owner and case-insensitive name when its address matches. It creates missing properties and units but never updates existing rows or creates owners. Case-insensitive duplicate names/labels must be resolved before applying the Stage 2 migration to any previously populated environment.
+- Parent links (property→owner, unit→property, stay→unit) stay fixed after creation. Ending a stay records the database time and preserves its history. Unit status remains a separate staff decision. Architectural card images are illustrations, not photos of the managed properties.
+
+### Fake data for a fresh test database only
+
+`supabase/seed.sql` contains 3 owners, 3 properties and 20 units, including 6 shortlets over all four billing cycles. It creates no Auth accounts and uses `example.com` addresses. Do not seed production. After applying the migrations, follow your CLI's connection instructions and run `psql --single-transaction --set ON_ERROR_STOP=1 --file supabase/seed.sql` with the connection to the **test database** configured in your own terminal. The seed refuses to run if owners or occupants already exist. `npm run seed:generate` regenerates both the SQL and read-only demo fixture from `scripts/generate-seed.mjs`.
+
 ## Connect a fresh Supabase test project
 
 1. In the Supabase dashboard choose **New project** → use your existing organisation (or create a separate one if you want separate billing/ownership) → name it **homerents-test**. Choose a region appropriate for your operation. Generate and save the database password in your password manager; don't send it in chat or add it to Git. Check the displayed plan and cost before creating it.
-2. Apply the two SQL migrations from `supabase/migrations` in filename order. With the Supabase CLI and an authenticated account this is `supabase link --project-ref <your-test-project-ref>` followed by `supabase db push`. If asked for the DB password, enter it in your own terminal. Use the new project, not any pre-existing production database.
+2. Apply the SQL migrations from `supabase/migrations` in filename order. With the Supabase CLI and an authenticated account this is `supabase link --project-ref <your-test-project-ref>` followed by `supabase db push`. If asked for the DB password, enter it in your own terminal. Use the new project, not any pre-existing production database.
 3. In Supabase Auth settings, disable public sign-ups and enable email/password. Under **URL Configuration**, set the Site URL to the exact site origin and allow `<origin>/auth/confirm` for each environment you actually use (no broad wildcard). For local development the origin is `http://localhost:3000`.
 4. In Auth email templates set the **Reset password** link to `{{ .RedirectTo }}?token_hash={{ .TokenHash }}`. The app rejects invalid tokens and uses a fixed local redirect, not a caller-supplied destination. Configure a supported Auth email sender/SMTP for external test addresses before testing recovery; this is account recovery email, not payment/reminder email. Business invoices, reminders and statements will be sent through n8n.
 5. Under Authentication → Users, add a test user whose email you control. In your project's **SQL Editor**, provision their manager profile using the exact Auth user UUID from that row:
@@ -34,39 +49,40 @@ Open `http://localhost:3000`. Without Supabase configuration, the login and reco
    Verify one row was inserted. Anonymous signup and self-assigned roles aren't supported. An owner profile also needs an existing `owner_id`. Manager-driven owner provisioning comes in a later stage.
 6. Copy `.env.example` to `.env.local`, fill in the project URL and publishable key, restart Next.js, then verify sign-in, sign-out and a real password reset using the test account. Keep the preview isolated until this smoke test passes.
 
-### Stage 1 environment variables
+### Environment variables
 
 | Name | Used for | Safe for browser? |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL | Yes |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key; the user session is constrained by database RLS | Yes |
 | `APP_ORIGIN` | Trusted canonical origin used to construct Auth recovery links | Not a secret; read server-side |
+| `HOMERENTS_DEMO_PREVIEW` | Optional `1` to enable the fictional preview locally; ignored on Vercel | No secrets; server-side |
 | `VERCEL_URL` | Vercel-supplied fallback for `APP_ORIGIN`, https assumed | Not a secret |
 
 No service-role key is needed by the Stage 1 web app. In future stages keep privileged credentials in the server or n8n credential store and never in `NEXT_PUBLIC_*`, Git or export files.
 
 ## Upload and deploy a preview
 
-- Review branch: `stage-1-foundation` for `Joejoy001/Homerents`. If you receive the source ZIP, extract it into a checkout of the repo (not on top of someone else's work), review the files, and use your authenticated Git session to commit and push:
+- Review branch: `stage-2-records` for `Joejoy001/Homerents`. If you receive the source ZIP, extract its contents at the checkout root (review before overwriting files), review the files, and use your authenticated Git session to commit and push:
 
   ```sh
-  git switch -c stage-1-foundation
+  git switch -c stage-2-records
   git add .
-  git commit -m "Build Homerents Stage 1 foundation"
-  git push -u origin stage-1-foundation
+  git commit -m "Build Homerents Stage 2 records"
+  git push -u origin stage-2-records
   ```
 
   If the review branch is already checked out, skip the `git switch` command. An empty GitHub repository may make the first pushed branch the default branch. Do not rely on a branch push to make a preview; explicitly select a preview deployment and leave production untouched.
 - On Vercel open the **homerents** project. Under **Settings → Git**, connect `Joejoy001/Homerents` after authorising the Vercel GitHub integration. Confirm the selected Vercel plan allows your intended business use before deploying. Set the three app variables for **Preview** only and deploy a preview. If setting the environment before you know the preview's URL, deploy first with the system origin fallback, then set the exact `APP_ORIGIN`, allowlist it in Supabase and redeploy. You can also use `vercel link` then `vercel` locally with the authenticated Vercel CLI, linked to the existing project, without `--prod`.
-- Verify anonymous `/workspace` redirects to sign-in, your test account can log in, and the recovery email opens the correct preview. Don't publish to production as part of Stage 1.
+- Verify anonymous `/workspace` redirects to sign-in, your test account can log in, and the recovery email opens the correct preview. Don't publish to production as part of Stage 2.
 
 ## Repository map
 
-- `app/`, `components/` — sign in, account recovery, protected role-aware landing page and responsive styles.
+- `app/`, `components/` — sign in, account recovery, protected records workspace, edit forms, CSV import and responsive styles.
 - `lib/`, `proxy.ts` — Supabase SSR sessions and validated server actions.
 - `supabase/migrations/` — schema and indexes, scoped grants and RLS, owner-safe projections, audit logging and three private file buckets.
-- `tests/` — executable database permission and integrity tests with transactional fake fixtures; not the Stage 2 seed.
-- `n8n/` — future importable JSON exports and setup notes. No workflows are shipped in Stage 1.
+- `tests/` — executable database permission and integrity tests with transactional fake fixtures and Stage 2 CSV/seed checks.
+- `n8n/` — future importable JSON exports and setup notes. No workflows are shipped in Stage 2.
 
 ## Important choices
 

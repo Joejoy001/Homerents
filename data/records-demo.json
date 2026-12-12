@@ -1,0 +1,470 @@
+{
+  "owners": [
+    {
+      "id": "00000000-1122-4000-9000-000000000001",
+      "name": "Ademo Realty (Demo)",
+      "email": "ademo-owner@example.com",
+      "phone": null,
+      "commission_rate": 0.09,
+      "statement_frequency": "quarterly"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000002",
+      "name": "Maple Holdings (Demo)",
+      "email": "maple-owner@example.com",
+      "phone": null,
+      "commission_rate": 0.09,
+      "statement_frequency": "monthly"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000003",
+      "name": "Cedar Living (Demo)",
+      "email": "cedar-owner@example.com",
+      "phone": null,
+      "commission_rate": 0.09,
+      "statement_frequency": "quarterly"
+    }
+  ],
+  "properties": [
+    {
+      "id": "00000000-1122-4000-9000-000000000010",
+      "owner_id": "00000000-1122-4000-9000-000000000001",
+      "name": "The Aster Residence",
+      "address": "Bodija, Ibadan"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000011",
+      "owner_id": "00000000-1122-4000-9000-000000000002",
+      "name": "Saville Court",
+      "address": "Jericho, Ibadan"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000012",
+      "owner_id": "00000000-1122-4000-9000-000000000003",
+      "name": "Cedar House",
+      "address": "Oluyole, Ibadan"
+    }
+  ],
+  "units": [
+    {
+      "id": "00000000-1122-4000-9000-000000000100",
+      "property_id": "00000000-1122-4000-9000-000000000010",
+      "unit_label": "A-01",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 345000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000101",
+      "property_id": "00000000-1122-4000-9000-000000000010",
+      "unit_label": "A-02",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 320000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000102",
+      "property_id": "00000000-1122-4000-9000-000000000010",
+      "unit_label": "A-03",
+      "unit_type": "regular",
+      "billing_cycle": "yearly",
+      "amount": 3800000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000103",
+      "property_id": "00000000-1122-4000-9000-000000000010",
+      "unit_label": "A-04",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 295000,
+      "status": "available",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000104",
+      "property_id": "00000000-1122-4000-9000-000000000010",
+      "unit_label": "B-01",
+      "unit_type": "regular",
+      "billing_cycle": "yearly",
+      "amount": 4400000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000105",
+      "property_id": "00000000-1122-4000-9000-000000000010",
+      "unit_label": "B-02",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 360000,
+      "status": "under_renovation",
+      "available_from": "2027-01-05"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000106",
+      "property_id": "00000000-1122-4000-9000-000000000010",
+      "unit_label": "B-03",
+      "unit_type": "shortlet",
+      "billing_cycle": "weekly",
+      "amount": 215000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000110",
+      "property_id": "00000000-1122-4000-9000-000000000011",
+      "unit_label": "S-01",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 270000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000111",
+      "property_id": "00000000-1122-4000-9000-000000000011",
+      "unit_label": "S-02",
+      "unit_type": "regular",
+      "billing_cycle": "yearly",
+      "amount": 3300000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000112",
+      "property_id": "00000000-1122-4000-9000-000000000011",
+      "unit_label": "S-03",
+      "unit_type": "shortlet",
+      "billing_cycle": "daily",
+      "amount": 48000,
+      "status": "available",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000113",
+      "property_id": "00000000-1122-4000-9000-000000000011",
+      "unit_label": "S-04",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 320000,
+      "status": "available",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000114",
+      "property_id": "00000000-1122-4000-9000-000000000011",
+      "unit_label": "S-05",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 305000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000115",
+      "property_id": "00000000-1122-4000-9000-000000000011",
+      "unit_label": "S-06",
+      "unit_type": "shortlet",
+      "billing_cycle": "weekly",
+      "amount": 235000,
+      "status": "under_fixing",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000116",
+      "property_id": "00000000-1122-4000-9000-000000000011",
+      "unit_label": "S-07",
+      "unit_type": "regular",
+      "billing_cycle": "yearly",
+      "amount": 3850000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000120",
+      "property_id": "00000000-1122-4000-9000-000000000012",
+      "unit_label": "C-01",
+      "unit_type": "shortlet",
+      "billing_cycle": "daily",
+      "amount": 55000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000121",
+      "property_id": "00000000-1122-4000-9000-000000000012",
+      "unit_label": "C-02",
+      "unit_type": "shortlet",
+      "billing_cycle": "weekly",
+      "amount": 285000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000122",
+      "property_id": "00000000-1122-4000-9000-000000000012",
+      "unit_label": "C-03",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 280000,
+      "status": "under_renovation",
+      "available_from": "2027-01-05"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000123",
+      "property_id": "00000000-1122-4000-9000-000000000012",
+      "unit_label": "C-04",
+      "unit_type": "shortlet",
+      "billing_cycle": "daily",
+      "amount": 65000,
+      "status": "available",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000124",
+      "property_id": "00000000-1122-4000-9000-000000000012",
+      "unit_label": "C-05",
+      "unit_type": "regular",
+      "billing_cycle": "yearly",
+      "amount": 3680000,
+      "status": "rented",
+      "available_from": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000125",
+      "property_id": "00000000-1122-4000-9000-000000000012",
+      "unit_label": "C-06",
+      "unit_type": "regular",
+      "billing_cycle": "monthly",
+      "amount": 292000,
+      "status": "rented",
+      "available_from": null
+    }
+  ],
+  "occupants": [
+    {
+      "id": "00000000-1122-4000-9000-000000000300",
+      "full_name": "Amina Bello",
+      "email": "demo.guest01@example.com",
+      "phone": "020-000-0001"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000301",
+      "full_name": "Tunde Adeyemi",
+      "email": "demo.guest02@example.com",
+      "phone": "020-000-0002"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000302",
+      "full_name": "Chioma Okafor",
+      "email": "demo.guest03@example.com",
+      "phone": "020-000-0003"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000303",
+      "full_name": "Ifeoluwa Akin",
+      "email": "demo.guest04@example.com",
+      "phone": "020-000-0004"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000304",
+      "full_name": "Seyi Ogunleye",
+      "email": "demo.guest05@example.com",
+      "phone": "020-000-0005"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000305",
+      "full_name": "Nneka Eze",
+      "email": "demo.guest06@example.com",
+      "phone": "020-000-0006"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000306",
+      "full_name": "David Lawal",
+      "email": "demo.guest07@example.com",
+      "phone": "020-000-0007"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000307",
+      "full_name": "Mariam Musa",
+      "email": "demo.guest08@example.com",
+      "phone": "020-000-0008"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000308",
+      "full_name": "Bisi Awosika",
+      "email": "demo.guest09@example.com",
+      "phone": "020-000-0009"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000309",
+      "full_name": "Kemi Afolabi",
+      "email": "demo.guest10@example.com",
+      "phone": "020-000-0010"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000310",
+      "full_name": "Dara Ahmed",
+      "email": "demo.guest11@example.com",
+      "phone": "020-000-0011"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000311",
+      "full_name": "Irene Obi",
+      "email": "demo.guest12@example.com",
+      "phone": "020-000-0012"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000312",
+      "full_name": "Kunle Taiwo",
+      "email": "demo.guest13@example.com",
+      "phone": "020-000-0013"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000313",
+      "full_name": "Ola Morgan",
+      "email": "demo.guest14@example.com",
+      "phone": "020-000-0014"
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000314",
+      "full_name": "Zara Kole",
+      "email": "demo.guest15@example.com",
+      "phone": "020-000-0015"
+    }
+  ],
+  "stays": [
+    {
+      "id": "00000000-1122-4000-9000-000000000500",
+      "unit_id": "00000000-1122-4000-9000-000000000100",
+      "occupant_id": "00000000-1122-4000-9000-000000000300",
+      "status": "active",
+      "start_at": "2026-11-25T11:00:00Z",
+      "expires_at": "2026-12-25T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000501",
+      "unit_id": "00000000-1122-4000-9000-000000000101",
+      "occupant_id": "00000000-1122-4000-9000-000000000301",
+      "status": "active",
+      "start_at": "2026-11-25T11:00:00Z",
+      "expires_at": "2026-12-25T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000502",
+      "unit_id": "00000000-1122-4000-9000-000000000102",
+      "occupant_id": "00000000-1122-4000-9000-000000000302",
+      "status": "active",
+      "start_at": "2026-01-05T11:00:00Z",
+      "expires_at": "2027-01-05T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000503",
+      "unit_id": "00000000-1122-4000-9000-000000000104",
+      "occupant_id": "00000000-1122-4000-9000-000000000303",
+      "status": "active",
+      "start_at": "2026-01-05T11:00:00Z",
+      "expires_at": "2027-01-05T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000504",
+      "unit_id": "00000000-1122-4000-9000-000000000106",
+      "occupant_id": "00000000-1122-4000-9000-000000000304",
+      "status": "active",
+      "start_at": "2026-12-09T11:00:00Z",
+      "expires_at": "2026-12-16T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000505",
+      "unit_id": "00000000-1122-4000-9000-000000000110",
+      "occupant_id": "00000000-1122-4000-9000-000000000305",
+      "status": "active",
+      "start_at": "2026-11-25T11:00:00Z",
+      "expires_at": "2026-12-25T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000506",
+      "unit_id": "00000000-1122-4000-9000-000000000111",
+      "occupant_id": "00000000-1122-4000-9000-000000000306",
+      "status": "active",
+      "start_at": "2026-01-05T11:00:00Z",
+      "expires_at": "2027-01-05T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000507",
+      "unit_id": "00000000-1122-4000-9000-000000000114",
+      "occupant_id": "00000000-1122-4000-9000-000000000307",
+      "status": "active",
+      "start_at": "2026-11-25T11:00:00Z",
+      "expires_at": "2026-12-25T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000508",
+      "unit_id": "00000000-1122-4000-9000-000000000116",
+      "occupant_id": "00000000-1122-4000-9000-000000000308",
+      "status": "active",
+      "start_at": "2026-01-05T11:00:00Z",
+      "expires_at": "2027-01-05T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000509",
+      "unit_id": "00000000-1122-4000-9000-000000000120",
+      "occupant_id": "00000000-1122-4000-9000-000000000309",
+      "status": "active",
+      "start_at": "2026-12-12T08:00:00Z",
+      "expires_at": "2026-12-13T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000510",
+      "unit_id": "00000000-1122-4000-9000-000000000121",
+      "occupant_id": "00000000-1122-4000-9000-000000000310",
+      "status": "active",
+      "start_at": "2026-12-09T11:00:00Z",
+      "expires_at": "2026-12-16T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000511",
+      "unit_id": "00000000-1122-4000-9000-000000000124",
+      "occupant_id": "00000000-1122-4000-9000-000000000311",
+      "status": "active",
+      "start_at": "2026-01-05T11:00:00Z",
+      "expires_at": "2027-01-05T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000512",
+      "unit_id": "00000000-1122-4000-9000-000000000125",
+      "occupant_id": "00000000-1122-4000-9000-000000000312",
+      "status": "active",
+      "start_at": "2026-11-25T11:00:00Z",
+      "expires_at": "2026-12-25T11:00:00Z",
+      "ended_at": null
+    },
+    {
+      "id": "00000000-1122-4000-9000-000000000550",
+      "unit_id": "00000000-1122-4000-9000-000000000123",
+      "occupant_id": "00000000-1122-4000-9000-000000000314",
+      "status": "upcoming",
+      "start_at": "2026-12-24T13:00:00Z",
+      "expires_at": "2026-12-26T11:00:00Z",
+      "ended_at": null
+    }
+  ]
+}
