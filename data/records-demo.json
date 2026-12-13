@@ -54,6 +54,8 @@
       "billing_cycle": "monthly",
       "amount": 345000,
       "status": "rented",
+      "bedrooms": 1,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -64,6 +66,8 @@
       "billing_cycle": "monthly",
       "amount": 320000,
       "status": "rented",
+      "bedrooms": 2,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -74,6 +78,8 @@
       "billing_cycle": "yearly",
       "amount": 3800000,
       "status": "rented",
+      "bedrooms": 3,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -84,6 +90,8 @@
       "billing_cycle": "monthly",
       "amount": 295000,
       "status": "available",
+      "bedrooms": 1,
+      "dwelling_type": "duplex",
       "available_from": null
     },
     {
@@ -94,6 +102,8 @@
       "billing_cycle": "yearly",
       "amount": 4400000,
       "status": "rented",
+      "bedrooms": 2,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -104,6 +114,8 @@
       "billing_cycle": "monthly",
       "amount": 360000,
       "status": "under_renovation",
+      "bedrooms": 3,
+      "dwelling_type": "flat",
       "available_from": "2027-01-05"
     },
     {
@@ -114,6 +126,8 @@
       "billing_cycle": "weekly",
       "amount": 215000,
       "status": "rented",
+      "bedrooms": 1,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -124,6 +138,8 @@
       "billing_cycle": "monthly",
       "amount": 270000,
       "status": "rented",
+      "bedrooms": 1,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -134,6 +150,8 @@
       "billing_cycle": "yearly",
       "amount": 3300000,
       "status": "rented",
+      "bedrooms": 2,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -144,6 +162,8 @@
       "billing_cycle": "daily",
       "amount": 48000,
       "status": "available",
+      "bedrooms": 0,
+      "dwelling_type": "studio",
       "available_from": null
     },
     {
@@ -154,6 +174,8 @@
       "billing_cycle": "monthly",
       "amount": 320000,
       "status": "available",
+      "bedrooms": 1,
+      "dwelling_type": "duplex",
       "available_from": null
     },
     {
@@ -164,6 +186,8 @@
       "billing_cycle": "monthly",
       "amount": 305000,
       "status": "rented",
+      "bedrooms": 2,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -174,6 +198,8 @@
       "billing_cycle": "weekly",
       "amount": 235000,
       "status": "under_fixing",
+      "bedrooms": 3,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -184,6 +210,8 @@
       "billing_cycle": "yearly",
       "amount": 3850000,
       "status": "rented",
+      "bedrooms": 1,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -194,6 +222,8 @@
       "billing_cycle": "daily",
       "amount": 55000,
       "status": "rented",
+      "bedrooms": 1,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -204,6 +234,8 @@
       "billing_cycle": "weekly",
       "amount": 285000,
       "status": "rented",
+      "bedrooms": 2,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -214,6 +246,8 @@
       "billing_cycle": "monthly",
       "amount": 280000,
       "status": "under_renovation",
+      "bedrooms": 3,
+      "dwelling_type": "flat",
       "available_from": "2027-01-05"
     },
     {
@@ -224,6 +258,8 @@
       "billing_cycle": "daily",
       "amount": 65000,
       "status": "available",
+      "bedrooms": 1,
+      "dwelling_type": "duplex",
       "available_from": null
     },
     {
@@ -234,6 +270,8 @@
       "billing_cycle": "yearly",
       "amount": 3680000,
       "status": "rented",
+      "bedrooms": 2,
+      "dwelling_type": "flat",
       "available_from": null
     },
     {
@@ -244,6 +282,8 @@
       "billing_cycle": "monthly",
       "amount": 292000,
       "status": "rented",
+      "bedrooms": 3,
+      "dwelling_type": "flat",
       "available_from": null
     }
   ],
@@ -346,7 +386,7 @@
       "occupant_id": "00000000-1122-4000-9000-000000000300",
       "status": "active",
       "start_at": "2026-11-25T11:00:00Z",
-      "expires_at": "2026-12-25T11:00:00Z",
+      "expires_at": "2026-12-11T11:00:00Z",
       "ended_at": null
     },
     {
@@ -355,7 +395,7 @@
       "occupant_id": "00000000-1122-4000-9000-000000000301",
       "status": "active",
       "start_at": "2026-11-25T11:00:00Z",
-      "expires_at": "2026-12-25T11:00:00Z",
+      "expires_at": "2026-12-19T11:00:00Z",
       "ended_at": null
     },
     {

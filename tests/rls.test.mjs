@@ -30,7 +30,7 @@ before(async () => {
   grant usage on schema storage to anon,authenticated;
   grant select on storage.objects to anon,authenticated;
  `);
- for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  await db.exec(`
   insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
   insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
@@ -260,3 +260,24 @@ test('invoices use service-only fenced leases, persist storage path, and never r
  await service();assert.equal((await q('select public.invoice_finish($1,$2) as ok',[job.job_id,job.lease_token]))[0].ok,true);
  await root();const [paid]=await q('select invoice_pdf_path,invoice_sent_at from public.payments where id=$1',[id]);assert.equal(paid.invoice_pdf_path,`payments/${id}.pdf`);assert.ok(paid.invoice_sent_at instanceof Date);
 }));
+
+test('only managers can set apartment specs while agents keep status-only writes', async () => {
+ assert.deepEqual(await who(manager,`update public.units set bedrooms=2,dwelling_type='flat' where id='${unitA}' returning bedrooms,dwelling_type`),[{bedrooms:2,dwelling_type:'flat'}]);
+ await assert.rejects(who(agent,`update public.units set bedrooms=3 where id='${unitA}'`),denied);
+ await assert.rejects(who(manager,`update public.units set bedrooms=-1 where id='${unitA}'`),{code:'23514'});
+ await assert.rejects(who(manager,`update public.units set dwelling_type='invalid' where id='${unitA}'`),{code:'23514'});
+});
+test('collection snapshot is manager-only, sums net-of-fees rent and keeps pending separate', async () => {
+ for(const id of [admin,agent,ownerA,ownerB,noProfile])await assert.rejects(who(id,'select * from public.manager_collection_snapshot()'),denied);
+ await assert.rejects(as('anon',null,'select * from public.manager_collection_snapshot()'),denied);
+ const {rows:[totals]}=await db.query(`begin` ).then(async()=>{
+  try {
+   await db.exec(`insert into public.payments(stay_id,unit_id,method,status,amount,paystack_fee,total_charged,reference,paid_at,confirmed_at) values
+   ('${stayA}','${unitA}','paystack','paid',2000,130,2130,'snapshot-current',statement_timestamp(),statement_timestamp()),
+   ('${stayA}','${unitA}','paystack','paid',9000,300,9300,'snapshot-old',date_trunc('month',now() at time zone 'Africa/Lagos') at time zone 'Africa/Lagos' - interval '1 second',statement_timestamp());
+   set local role authenticated; select set_config('request.jwt.claim.sub','${manager}',true);`);
+   return await db.query('select * from public.manager_collection_snapshot()');
+  } finally {await db.exec('rollback');}
+ });
+ assert.deepEqual(Object.fromEntries(Object.entries(totals).map(([key,value])=>[key,Number(value)])),{month_rent:32000,month_count:3,pending_rent:10000,pending_count:1});
+});

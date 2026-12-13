@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import { z } from 'zod';
 import { requireWorkspace,readRecords } from '@/lib/records';
-import { canEdit,cycles,display,labels,sections,statuses,typeOptions } from '@/lib/records-model';
+import { canEdit,cycles,display,dwellingTypes,labels,sections,statuses,typeOptions } from '@/lib/records-model';
 import { WorkspaceShell } from '@/components/workspace-shell';
 import { RecordForm,type Field } from '@/components/record-forms';
 function options(values:readonly string[]){return values.map(value=>({value,label:display(value)}));}
@@ -27,12 +27,12 @@ export default async function Edit({params,searchParams}:{params:Promise<{sectio
  }
  if(section==='properties'){
   const row=data.properties.find(x=>x.id===id);
-  fields=[...(!row?[{name:'owner_id',label:'Owner',options:ownerOptions}]:[]),{name:'name',label:'Property name',value:row?.name,maxLength:140},{name:'address',label:'Address',value:row?.address,maxLength:250}];
+  fields=[...(!row?[{name:'owner_id',label:'Owner',options:ownerOptions}]:[]),{name:'name',label:'Property name',value:row?.name,maxLength:140},{name:'address',label:'Location / street address',value:row?.address,maxLength:250}];
   note=row?'This property stays linked to its original owner.':!ownerOptions.length?'Add an owner before creating a property.':'';
  }
  if(section==='units'){
   const row=data.units.find(x=>x.id===id);const agent=ctx.profile.role==='agent';
-  fields=[...(!row?[{name:'property_id',label:'Property',options:propertyOptions,value:query.property}]:[]),...(!agent?[{name:'unit_label',label:'Unit label',value:row?.unit_label,maxLength:60},{name:'unit_type',label:'Unit type',options:options(typeOptions),value:row?.unit_type??'regular'},{name:'billing_cycle',label:'Billing cycle',options:options(cycles),value:row?.billing_cycle??'monthly'},{name:'amount',label:'Rent per cycle (₦)',type:'number',min:'0.01',max:'999999999999.99',step:'0.01',value:row?String(row.amount):undefined}]:[]),{name:'status',label:'Status',options:options(statuses),value:row?.status??'available'},{name:'available_from',label:'Available from',required:false,type:'date',value:row?.available_from??'',hint:'Optional. Dates are in Africa/Lagos.'}];
+  fields=[...(!row?[{name:'property_id',label:'Property',options:propertyOptions,value:query.property}]:[]),...(!agent?[{name:'unit_label',label:'Unit label',value:row?.unit_label,maxLength:60},{name:'unit_type',label:'Rental type',options:options(typeOptions),value:row?.unit_type??'regular'},{name:'dwelling_type',label:'Apartment type',options:options(dwellingTypes),value:row?.dwelling_type??'',required:false},{name:'bedrooms',label:'Bedrooms',type:'number',min:'0',max:'30',step:'1',value:row?.bedrooms==null?'':String(row.bedrooms),required:false,hint:'Enter 0 for a studio layout.'},{name:'billing_cycle',label:'Billing cycle',options:options(cycles),value:row?.billing_cycle??'monthly'},{name:'amount',label:'Rent per cycle (₦)',type:'number',min:'0.01',max:'999999999999.99',step:'0.01',value:row?String(row.amount):undefined}]:[]),{name:'status',label:'Status',options:options(statuses),value:row?.status??'available'},{name:'available_from',label:'Available from',required:false,type:'date',value:row?.available_from??'',hint:'Optional. Dates are in Africa/Lagos.'}];
   note=agent?'Agents can change only status and availability.':!propertyOptions.length?'Add a property before creating a unit.':'';
  }
  if(section==='occupants'){

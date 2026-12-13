@@ -1,14 +1,16 @@
 import Link from 'next/link';
-import { Building2, ChevronDown, CircleHelp, Layers3, LogOut, Menu } from 'lucide-react';
+import { Building2, ChevronDown, CircleHelp, Layers3, LogOut } from 'lucide-react';
+import { MobileWorkspaceMenu } from './mobile-workspace-menu';
 import { Brand } from './brand';
 import { signOut } from '@/lib/auth-actions';
 import { display,type Role } from '@/lib/records-model';
 export function WorkspaceShell({ children,role,name,active,demo=false }:{children:React.ReactNode;role:Role;name:string;active:string;demo?:boolean}){
- const nav=[['properties','Properties'],...(role==='manager'?[['owners','Owners']]:[]),...(role!=='owner'?[['occupants','Occupants'],['stays','Stays'],...(!demo?[['payments','Payments']]:[])]:[])];
+ const nav=[['properties','Properties'],...(role!=='owner'?[['due','Due soon']]:[]),...(role==='manager'?[['owners','Owners'],['finances','Finances']]:[]),...(role!=='owner'?[['occupants','Occupants'],['stays','Stays'],...(!demo?[['payments','Payments']]:[])]:[])];
  const base=demo?'/records-preview':'/workspace';
+ const links=nav.map(([key,label])=>({key,label,href:demo?`${base}?section=${key}`:`${base}/${key}`}));
  return <div className="desk-bg"><div className="desk"><header className="desk-header">
-  <div className="desk-brand"><details className="mobile-menu"><summary aria-label="Open navigation"><Menu size={17}/></summary><nav aria-label="Mobile workspace">{nav.map(([key,label])=><Link key={key} aria-current={active===key?'page':undefined} href={demo?`${base}?section=${key}`:`${base}/${key}`}>{label}</Link>)}</nav></details><Brand/></div>
-  <nav className="desk-nav" aria-label="Workspace">{nav.map(([key,label])=><Link key={key} aria-current={active===key?'page':undefined} href={demo?`${base}?section=${key}`:`${base}/${key}`}>{label}</Link>)}</nav>
+  <div className="desk-brand"><MobileWorkspaceMenu links={links} active={active}/><Brand/></div>
+  <nav className="desk-nav" aria-label="Workspace">{links.map(({key,label,href})=><Link key={key} aria-current={active===key?'page':undefined} href={href}>{label}</Link>)}</nav>
   <details className="account-menu"><summary aria-label="Workspace account"><span className="initials">{name.split(/\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()}</span><span className="account-name"><b>{name}</b><span>{display(role)} workspace</span></span><ChevronDown size={13}/></summary><div className="account-popup"><span className="account-name"><b>{name}</b><span>{display(role)} workspace</span></span>{demo?<Link href="/"><LogOut size={15}/>Back to sign in</Link>:<form action={signOut}><button type="submit"><LogOut size={15}/>Sign out</button></form>}</div></details>
  </header>
  {demo&&<div className="demo-ribbon"><Layers3 size={14}/> <span><strong>Demo workspace</strong> · Fictional records only</span></div>}

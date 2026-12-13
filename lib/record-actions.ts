@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { readProfile } from './records';
-import { canEdit, cycles, sections, statuses, typeOptions } from './records-model';
+import { canEdit, cycles, dwellingTypes, sections, statuses, typeOptions } from './records-model';
 import { parseUnitImport } from './csv-import.mjs';
 export type FormState={error?:string;success?:string};
 const text=(max:number)=>z.string().trim().min(1).max(max).refine(v=>!/[\u0000-\u001f\u007f]/u.test(v));
@@ -15,7 +15,7 @@ const available=z.object({status:z.enum(statuses),available_from:z.iso.date().or
 const schemas={
  owners:z.object({name:text(140),email,phone:phone.or(z.literal('')).transform(v=>v||null),commission_rate:rate,statement_frequency:z.enum(['quarterly','monthly'])}),
  properties:z.object({name:text(140),address:text(250),owner_id:z.uuid().optional()}),
- units:available.extend({unit_label:text(60),unit_type:z.enum(typeOptions),billing_cycle:z.enum(cycles),amount,property_id:z.uuid().optional()}),
+ units:available.extend({unit_label:text(60),unit_type:z.enum(typeOptions),billing_cycle:z.enum(cycles),amount,bedrooms:z.string().regex(/^(0|[1-9]|[12][0-9]|30)$/).or(z.literal('')).transform(v=>v===''?null:Number(v)),dwelling_type:z.enum(dwellingTypes).or(z.literal('')).transform(v=>v||null),property_id:z.uuid().optional()}),
  occupants:z.object({full_name:text(140),email,phone}),
  stays:z.object({unit_id:z.uuid().optional(),occupant_id:z.uuid(),status:z.enum(['upcoming','active']),start_at:z.string().regex(/^20\d{2}-\d{2}-\d{2}T\d{2}:\d{2}$/).refine(v=>z.iso.date().safeParse(v.slice(0,10)).success&&z.iso.time().safeParse(v.slice(11)).success),expires_at:z.iso.date()})
 };

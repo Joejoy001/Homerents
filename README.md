@@ -38,6 +38,14 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 - Import and configure the two files described in [n8n/README.md](n8n/README.md) to run invoice automation. Invoices aren't sent just because the app is deployed. After the PDF is stored, permitted staff can download it from **History** via a 60-second signed URL if `SUPABASE_SERVICE_ROLE_KEY` is set server-side. The `invoices` bucket stays private. Do not enable the worker on a real account before running the test checklist.
 - This migration replaces the earlier direct draft insert with validated RPCs. Older pending rows created manually before Stage 3 lack the snapshot/request metadata and cannot be confirmed automatically; reconcile them with your manager rather than changing their status via SQL.
 
+## Dashboard follow-up (before Paystack)
+
+- **Properties → Due for payment** or **Due soon** in staff navigation shows active apartments with deadlines in the next seven days, plus all active stays at or past their deadline. This is a deadline list, not arrears maths; it shows rent for one cycle, not total owed. It sends no reminders.
+- Staff can click an occupant name to see contact details and current/historical property and apartment links. Managers can click an owner to see their properties. Owners still cannot open occupant contact details.
+- The manager can set a property's location/street address and each apartment's optional physical type and bedroom count (0 for studio layout). **Rental type** (regular vs shortlet) is separate. Existing CSV headers remain supported; add the new fields through the unit editor after import.
+- **Finances** is a manager-only collections view: confirmed rent for the current Lagos month excluding fees, and pending rent across all dates. It is not profit, available cash, arrears, commissions, or owner balances.
+- Apply `20261213053000_workspace_visibility.sql` before deploying this revision. If the existing hosted database was migrated with the connector, do **not** push an unaligned local history; consult `Homerents-Hosted-Migrations.md` outside the source folder and apply only the new migration through the agreed deployment process. The optional demo route stays fictional and read-only.
+
 ## Connect a fresh Supabase test project
 
 1. In the Supabase dashboard choose **New project** → use your existing organisation (or create a separate one if you want separate billing/ownership) → name it **homerents-test**. Choose a region appropriate for your operation. Generate and save the database password in your password manager; don't send it in chat or add it to Git. Check the displayed plan and cost before creating it.

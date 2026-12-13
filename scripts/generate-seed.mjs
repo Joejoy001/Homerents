@@ -7,12 +7,12 @@ const plans = [
  [['S-01','regular','monthly',270000,'rented'],['S-02','regular','yearly',3300000,'rented'],['S-03','shortlet','daily',48000,'available'],['S-04','regular','monthly',320000,'available'],['S-05','regular','monthly',305000,'rented'],['S-06','shortlet','weekly',235000,'under_fixing'],['S-07','regular','yearly',3850000,'rented']],
  [['C-01','shortlet','daily',55000,'rented'],['C-02','shortlet','weekly',285000,'rented'],['C-03','regular','monthly',280000,'under_renovation'],['C-04','shortlet','daily',65000,'available'],['C-05','regular','yearly',3680000,'rented'],['C-06','regular','monthly',292000,'rented']]
 ];
-const units = plans.flatMap((plan,i)=>plan.map(([unit_label,unit_type,billing_cycle,amount,status],j)=>({id:id(100+10*i+j),property_id:properties[i].id,unit_label,unit_type,billing_cycle,amount,status,available_from:status==='under_renovation'?'2027-01-05':null})));
+const units = plans.flatMap((plan,i)=>plan.map(([unit_label,unit_type,billing_cycle,amount,status],j)=>({id:id(100+10*i+j),property_id:properties[i].id,unit_label,unit_type,billing_cycle,amount,status,bedrooms:j===2&&unit_type==='shortlet'?0:1+j%3,dwelling_type:j===2&&unit_type==='shortlet'?'studio':j%4===3?'duplex':'flat',available_from:status==='under_renovation'?'2027-01-05':null})));
 const names = ['Amina Bello','Tunde Adeyemi','Chioma Okafor','Ifeoluwa Akin','Seyi Ogunleye','Nneka Eze','David Lawal','Mariam Musa','Bisi Awosika','Kemi Afolabi','Dara Ahmed','Irene Obi','Kunle Taiwo','Ola Morgan','Zara Kole'];
 const occupants=names.map((full_name,i)=>({id:id(300+i),full_name,email:`demo.guest${String(i+1).padStart(2,'0')}@example.com`,phone:`020-000-00${String(i+1).padStart(2,'0')}`}));
 const starts={monthly:'2026-11-25T11:00:00Z',yearly:'2026-01-05T11:00:00Z',weekly:'2026-12-09T11:00:00Z',daily:'2026-12-12T08:00:00Z'};
 const ends={monthly:'2026-12-25T11:00:00Z',yearly:'2027-01-05T11:00:00Z',weekly:'2026-12-16T11:00:00Z',daily:'2026-12-13T11:00:00Z'};
-const stays=units.filter(u=>u.status==='rented').map((u,i)=>({id:id(500+i),unit_id:u.id,occupant_id:occupants[i].id,status:'active',start_at:starts[u.billing_cycle],expires_at:ends[u.billing_cycle],ended_at:null}));
+const stays=units.filter(u=>u.status==='rented').map((u,i)=>({id:id(500+i),unit_id:u.id,occupant_id:occupants[i].id,status:'active',start_at:starts[u.billing_cycle],expires_at:i===0?'2026-12-11T11:00:00Z':i===1?'2026-12-19T11:00:00Z':ends[u.billing_cycle],ended_at:null}));
 stays.push({id:id(550),unit_id:units.find(u=>u.unit_label==='C-04').id,occupant_id:occupants[14].id,status:'upcoming',start_at:'2026-12-24T13:00:00Z',expires_at:'2026-12-26T11:00:00Z',ended_at:null});
 const fixture={owners,properties,units,occupants,stays};
 const literal=v=>v===null?'null':typeof v==='number'?String(v):`'${v.replaceAll("'","''")}'`;
