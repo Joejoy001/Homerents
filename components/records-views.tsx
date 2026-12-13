@@ -1,17 +1,19 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowDownToLine, ArrowUpRight, Building2, CalendarClock, ChevronRight, DoorOpen, House, MapPin, Pencil, Plus, Search, UsersRound } from 'lucide-react';
-import { display,lagosDate,money,canEdit,statuses,unitSpec,type Records,type Role,type Section } from '@/lib/records-model';
+import { activeDeadlines, display,lagosDate,money,canEdit,statuses,unitSpec,type Records,type Role,type Section } from '@/lib/records-model';
+import { Deadline } from './payment-deadline';
 import { personLink } from '@/lib/workspace-links';
 const images=['/ibadan-residence.jpg','/saville-residence.jpg','/cedar-residence.jpg'];
 const includes=(text:string,query:string)=>text.toLowerCase().includes(query.trim().toLowerCase());
 const qp=(base:string,values:Record<string,string>)=>`${base}?${new URLSearchParams(Object.entries(values).filter(([,value])=>value)).toString()}`;
 export function Status({status}:{status:string}){return <span className={`status-label status-${status}`}><i/>{display(status)}</span>;}
 function Empty({title='Nothing here yet',body='New records will appear here.'}:{title?:string;body?:string}){return <div className="records-empty"><span><House size={22}/></span><h3>{title}</h3><p>{body}</p></div>;}
-export function Portfolio({records,role,demo=false,query='',current='',filter='',saved=false}:{records:Records;role:Role;demo?:boolean;query?:string;current?:string;filter?:string;saved?:boolean}){
+export function Portfolio({records,role,demo=false,query='',current='',filter='',saved=false,now}:{records:Records;role:Role;demo?:boolean;query?:string;current?:string;filter?:string;saved?:boolean;now:number}){
  const base=demo?'/records-preview':'/workspace/properties';const defaults=demo?{section:'properties'}:{section:''};
  const occupants=new Map(records.occupants.map(item=>[item.id,item.full_name]));
  const tenants=new Map(records.stays.filter(stay=>stay.status==='active').map(stay=>[stay.unit_id,{name:occupants.get(stay.occupant_id)??'',id:stay.occupant_id}]));
+ const deadlines=new Map(role==='owner'?[]:activeDeadlines(records.stays,now).map(item=>[item.stay.unit_id,item.deadline] as const));
  const tenant=(id:string)=>records.tenantNames?.[id]||tenants.get(id)?.name||'';
  const unitMatches=records.units.filter(unit=>includes(`${unit.unit_label} ${unitSpec(unit)} ${tenant(unit.id)}`,query));
  const properties=records.properties.filter(property=>includes(`${property.name} ${property.address}`,query)||unitMatches.some(unit=>unit.property_id===property.id));
@@ -45,8 +47,9 @@ export function Portfolio({records,role,demo=false,query='',current='',filter=''
  </section>
  {property&&<section className="register" id="unit-register"><header className="register-heading"><div><span className="records-eyebrow">UNIT REGISTER</span><h2>{property.name}</h2><p>{visible.length} of {propertyUnits.length} units · {property.address}{propertyOwner&&<> · Owner: <Link className="record-link" href={personLink('owners',propertyOwner.id,demo)}>{propertyOwner.name}</Link></>}</p></div><div className="records-actions">{!demo&&canEdit(role,'properties',true)&&<Link className="desk-button secondary" href={qp('/workspace/properties/edit',{id:property.id})}><Pencil size={15}/>Edit property</Link>}{!demo&&canEdit(role,'units')&&<Link className="desk-button" href={qp('/workspace/units/edit',{property:property.id})}><Plus size={15}/>Add unit</Link>}</div></header>
  <nav className="register-filters" aria-label="Unit status filters">{['',...statuses].map(status=><Link className={filter===status?'chosen':''} key={status} href={qp(base,{...defaults,property:property.id,q:query,status})+'#unit-register'}>{status?display(status):'All units'}</Link>)}</nav>
- {visible.length?<div className="table-cover"><table className="record-table"><thead><tr><th>Unit</th><th>Occupant</th><th>Billing cycle</th><th>Rent per cycle</th><th>Status</th>{!demo&&canEdit(role,'units',true)&&<th><span className="sr-only">Actions</span></th>}</tr></thead><tbody>{visible.map(unit=><tr key={unit.id}>
- <td data-label="Unit"><b>{unit.unit_label}</b><small>{[unitSpec(unit),display(unit.unit_type)].filter(Boolean).join(' · ')}</small></td><td data-label="Occupant">{role!=='owner'&&tenants.get(unit.id)?.name?<Link className="record-link" href={personLink('occupants',tenants.get(unit.id)!.id,demo)}>{tenant(unit.id)}</Link>:tenant(unit.id)||'—'}</td><td data-label="Billing cycle">{display(unit.billing_cycle)}</td><td data-label="Rent per cycle" className="amount-cell">{money(unit.amount)}</td><td data-label="Status"><Status status={unit.status}/>{unit.available_from&&<small>From {lagosDate(unit.available_from)}</small>}</td>
+ {visible.length?<div className="table-cover"><table className="record-table"><thead><tr><th>Unit</th><th>Occupant</th><th>Billing cycle</th><th>Rent per cycle</th><th>Apartment status</th>{role!=='owner'&&<th>Payment deadline</th>}{!demo&&canEdit(role,'units',true)&&<th><span className="sr-only">Actions</span></th>}</tr></thead><tbody>{visible.map(unit=><tr key={unit.id}>
+ <td data-label="Unit"><b>{unit.unit_label}</b><small>{[unitSpec(unit),display(unit.unit_type)].filter(Boolean).join(' · ')}</small></td><td data-label="Occupant">{role!=='owner'&&tenants.get(unit.id)?.name?<Link className="record-link" href={personLink('occupants',tenants.get(unit.id)!.id,demo)}>{tenant(unit.id)}</Link>:tenant(unit.id)||'—'}</td><td data-label="Billing cycle">{display(unit.billing_cycle)}</td><td data-label="Rent per cycle" className="amount-cell">{money(unit.amount)}</td><td data-label="Apartment status"><Status status={unit.status}/>{unit.available_from&&<small>From {lagosDate(unit.available_from)}</small>}</td>
+ {role!=='owner'&&<td data-label="Payment deadline"><Deadline at={deadlines.get(unit.id)} now={now}/></td>}
  {!demo&&canEdit(role,'units',true)&&<td data-label="Actions"><Link className="table-action" href={qp('/workspace/units/edit',{id:unit.id})} aria-label={`Edit unit ${unit.unit_label}`}><Pencil size={14}/><span>Edit</span></Link></td>}</tr>)}</tbody></table></div>:<Empty title="No units match" body="Change the status filter or add a unit to this property."/>}
  </section>}
  </>;

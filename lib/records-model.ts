@@ -21,13 +21,32 @@ export function canEdit(role:Role,section:Section,existing=false){return role===
 export const dwellingTypes=['flat','studio','duplex','bungalow','house','room','other'] as const;
 export const unitSpec=(unit:Unit)=>[unit.dwelling_type?display(unit.dwelling_type):null,unit.bedrooms==null?null:unit.bedrooms===0?'Studio layout':`${unit.bedrooms} ${unit.bedrooms===1?'bedroom':'bedrooms'}`].filter(Boolean).join(' · ');
 export const dueWindowMs=7*24*60*60*1000;
+export function activeDeadlines(stays:Stay[],now:number){
+ return stays.flatMap(stay=>{
+  const deadline=Date.parse(stay.expires_at),started=Date.parse(stay.start_at);
+  return stay.status==='active'&&started<=now&&Number.isFinite(deadline)?[{stay,deadline}]:[];
+ });
+}
+function countdown(ms:number){
+ const total=Math.floor(ms/60000),days=Math.floor(total/1440),hours=Math.floor(total%1440/60),minutes=total%60;
+ const part=(n:number,unit:string)=>`${n} ${unit}${n===1?'':'s'}`;
+ if(days)return [part(days,'day'),hours?part(hours,'hr'):null].filter(Boolean).join(' ');
+ if(hours)return [part(hours,'hr'),minutes?part(minutes,'min'):null].filter(Boolean).join(' ');
+ return total?part(total,'min'):'less than 1 min';
+}
+export function deadlineStatus(deadline:number,now:number){
+ const ms=deadline-now;
+ if(ms<0)return {kind:'expired',label:'Expired',relative:`${countdown(-ms)} overdue`} as const;
+ if(ms===0)return {kind:'now',label:'Due now',relative:'Deadline reached'} as const;
+ return {kind:ms<=dueWindowMs?'soon':'scheduled',label:ms<=dueWindowMs?'Due soon':'Scheduled',relative:`In ${countdown(ms)}`} as const;
+}
 export function dueRows(records:Records,now:number){
  const units=new Map(records.units.map(unit=>[unit.id,unit]));
  const properties=new Map(records.properties.map(property=>[property.id,property]));
  const occupants=new Map(records.occupants.map(occupant=>[occupant.id,occupant]));
- return records.stays.flatMap(stay=>{
-  const deadline=Date.parse(stay.expires_at),unit=units.get(stay.unit_id),property=unit&&properties.get(unit.property_id);
-  if(stay.status!=='active'||Date.parse(stay.start_at)>now||!Number.isFinite(deadline)||deadline>now+dueWindowMs||!unit||!property)return [];
+ return activeDeadlines(records.stays,now).flatMap(({stay,deadline})=>{
+  const unit=units.get(stay.unit_id),property=unit&&properties.get(unit.property_id);
+  if(deadline>now+dueWindowMs||!unit||!property)return [];
   return [{stay,unit,property,occupant:occupants.get(stay.occupant_id),deadline,overdue:deadline<=now}];
  }).sort((a,b)=>a.deadline-b.deadline||a.stay.id.localeCompare(b.stay.id));
 }

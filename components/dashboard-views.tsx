@@ -2,17 +2,23 @@ import Link from 'next/link';
 import { ArrowRight, Banknote, Building2, CalendarClock, Clock3, DoorOpen, MapPin, ReceiptText } from 'lucide-react';
 import { dueRows, display, lagosDate, money, unitSpec, type Records } from '@/lib/records-model';
 import { propertyLink, personLink } from '@/lib/workspace-links';
+import { Deadline } from './payment-deadline';
 import { Status } from './records-views';
 
 export const demoClock=Date.parse('2026-12-12T12:00:00+01:00');
 
-export function PaymentDue({records,now,demo=false}:{records:Records;now:number;demo?:boolean}){
- const rows=dueRows(records,now);
- const past=rows.filter(row=>row.overdue).length;
+export function PaymentDue({records,now,demo=false,filter}:{records:Records;now:number;demo?:boolean;filter?:string}){
+ const all=dueRows(records,now);
+ const past=all.filter(row=>row.overdue).length;
+ const view=filter==='soon'||filter==='expired'?filter:'';
+ const rows=all.filter(row=>view==='soon'?!row.overdue:view==='expired'?row.overdue:true);
+ const tiers=[['','All deadlines'],['soon','Due soon'],['expired','Due now & expired']];
+ const link=(key:string)=>demo?`/records-preview?section=due${key?`&deadline=${key}`:''}`:key?`/workspace/due?deadline=${key}`:'/workspace/due';
  return <><div className="records-title-row"><div><span className="records-eyebrow"><i/> RENT DEADLINES</span><h1>Due for payment</h1><p>Active stays due in the next 7 days, plus stays at or past their deadline. All times are Lagos time.</p></div><Link className="desk-button secondary" href={demo?'/records-preview':'/workspace/properties'}><Building2 size={16}/>Properties</Link></div>
- <section className="summary-strip" aria-label="Deadline totals"><div><span className="metric-icon"><CalendarClock size={18}/></span><span><span>Due in next 7 days</span><strong>{rows.length-past}</strong></span></div><div><span className="metric-icon"><Clock3 size={18}/></span><span><span>At or past deadline</span><strong>{past}</strong></span></div></section>
+ <section className="summary-strip" aria-label="Deadline totals"><div><span className="metric-icon"><CalendarClock size={18}/></span><span><span>Due in next 7 days</span><strong>{all.length-past}</strong></span></div><div><span className="metric-icon"><Clock3 size={18}/></span><span><span>Due now &amp; expired</span><strong>{past}</strong></span></div></section>
  <section className="register"><header className="register-heading"><div><h2>Apartment deadlines</h2><p>Earliest deadlines first{demo?` · Demo date: ${lagosDate(new Date(now).toISOString())}`:''}</p></div></header>
- {rows.length?<div className="table-cover"><table className="record-table"><thead><tr><th>Apartment</th><th>Occupant</th><th>Payment deadline</th><th>Rent per cycle</th><th>Status</th></tr></thead><tbody>{rows.map(({stay,unit,property,occupant,overdue})=><tr key={stay.id}><td data-label="Apartment"><Link className="record-link" href={propertyLink(property.id,demo)}>{property.name} · {unit.unit_label}</Link><small>{property.address}</small></td><td data-label="Occupant">{occupant?<Link className="record-link" href={personLink('occupants',occupant.id,demo)}>{occupant.full_name}</Link>:'—'}</td><td data-label="Payment deadline">{lagosDate(stay.expires_at)}<small>12 noon WAT</small></td><td data-label="Rent per cycle">{money(unit.amount)}<small>{display(unit.billing_cycle)}</small></td><td data-label="Status"><span className={`deadline-chip ${overdue?'past':''}`}>{overdue?'At or past deadline':'Due soon'}</span></td></tr>)}</tbody></table></div>:<div className="records-empty"><h3>No apartment deadlines in this window</h3><p>Active stays will appear here as their payment deadlines approach.</p></div>}</section></>;
+ <nav className="register-filters" aria-label="Payment deadline filters">{tiers.map(([key,label])=><Link key={key} className={view===key?'chosen':''} aria-current={view===key?'page':undefined} href={link(key)}>{label}</Link>)}</nav>
+ {rows.length?<div className="table-cover"><table className="record-table"><thead><tr><th>Apartment</th><th>Occupant</th><th>Payment deadline</th><th>Rent per cycle</th></tr></thead><tbody>{rows.map(({stay,unit,property,occupant,deadline})=><tr key={stay.id}><td data-label="Apartment"><Link className="record-link" href={propertyLink(property.id,demo)}>{property.name} · {unit.unit_label}</Link><small>{property.address}</small></td><td data-label="Occupant">{occupant?<Link className="record-link" href={personLink('occupants',occupant.id,demo)}>{occupant.full_name}</Link>:'—'}</td><td data-label="Payment deadline"><Deadline at={deadline} now={now}/></td><td data-label="Rent per cycle">{money(unit.amount)}<small>{display(unit.billing_cycle)}</small></td></tr>)}</tbody></table></div>:<div className="records-empty"><h3>{view==='expired'?'No active stays at or past their deadline':view==='soon'?'No active stays due in the next 7 days':'No apartment deadlines in this window'}</h3><p>Active stays will appear here as their payment deadlines approach.</p></div>}</section></>;
 }
 
 export function PersonDetails({kind,id,records,demo=false,editable=false}:{kind:'occupants'|'owners';id:string;records:Records;demo?:boolean;editable?:boolean}){

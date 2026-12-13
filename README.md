@@ -40,7 +40,7 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 
 ## Dashboard follow-up (before Paystack)
 
-- **Properties → Due for payment** or **Due soon** in staff navigation shows active apartments with deadlines in the next seven days, plus all active stays at or past their deadline. This is a deadline list, not arrears maths; it shows rent for one cycle, not total owed. It sends no reminders.
+- **Properties → Due for payment** or **Due soon** in staff navigation shows active apartments with deadlines in the next seven days, plus all active stays at or past their deadline. Both the property register and Due soon show the exact Lagos deadline, time remaining, or how long it has been expired; the due list can be filtered. This is a deadline list, not arrears maths; it shows rent for one cycle, not total owed. It sends no reminders.
 - Staff can click an occupant name to see contact details and current/historical property and apartment links. Managers can click an owner to see their properties. Owners still cannot open occupant contact details.
 - The manager can set a property's location/street address and each apartment's optional physical type and bedroom count (0 for studio layout). **Rental type** (regular vs shortlet) is separate. Existing CSV headers remain supported; add the new fields through the unit editor after import.
 - **Finances** is a manager-only collections view: confirmed rent for the current Lagos month excluding fees, and pending rent across all dates. It is not profit, available cash, arrears, commissions, or owner balances.
