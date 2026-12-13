@@ -1,0 +1,476 @@
+{
+  "name": "Homerents - Paystack webhook",
+  "nodes": [
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000030",
+      "name": "Paystack event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "homerents-paystack-events",
+        "responseMode": "responseNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "webhookId": "ab9bc090-52e1-4b3f-8f0f-000000000230"
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000031",
+      "name": "Read raw payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        230,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const item=$input.first(), headers=item.json.headers||{};if(!item.binary?.data)return [{json:{invalid:true}}];const raw=await this.helpers.getBinaryDataBuffer(0,'data');const modern=headers['paystack-signature'],legacy=headers['x-paystack-signature'];if(!raw.length||raw.length>262144||(modern===undefined&&legacy===undefined)||(modern!==undefined&&(typeof modern!=='string'||modern.length>4096))||(legacy!==undefined&&(typeof legacy!=='string'||legacy.length>128)))return [{json:{invalid:true}}];return [{json:{body:raw.toString('base64'),modern,legacy}}];"
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000032",
+      "name": "Signature headers present?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        460,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ab9bc090-52e1-4b3f-8f0f-000000000132",
+              "leftValue": "={{ !$json.invalid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000033",
+      "name": "Check raw signature",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        690,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.HOMERENTS_APP_URL + '/api/integrations/paystack/signature' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 4500,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json",
+              "neverError": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000034",
+      "name": "Classify signature result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const {statusCode,body}=$input.first().json;if([400,401,413].includes(statusCode))return [{json:{authorized:false,verify:false}}];if(statusCode!==200||!['ignore','verify'].includes(body?.action)||(body.action==='verify'&&!/^HR-[0-9a-f]{32}$/.test(body.reference)))throw Error('Paystack signature verifier unavailable or misconfigured.');return [{json:{authorized:true,verify:body.action==='verify',reference:body.reference}}];"
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000035",
+      "name": "Signature valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1150,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ab9bc090-52e1-4b3f-8f0f-000000000135",
+              "leftValue": "={{ $json.authorized }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000036",
+      "name": "Homerents charge success?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1380,
+        -90
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ab9bc090-52e1-4b3f-8f0f-000000000136",
+              "leftValue": "={{ $json.verify }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000037",
+      "name": "Reverify with Paystack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1610,
+        -230
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.paystack.co/transaction/verify/' + encodeURIComponent($json.reference) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000038",
+      "name": "Validate verified charge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        -230
+      ],
+      "parameters": {
+        "jsCode": "const mode=$vars.HOMERENTS_PAYSTACK_MODE||'test';if(!['test','live'].includes(mode))throw Error('Paystack mode is not configured.');\nfunction verifiedCharge(api,reference,mode){\n const d=api?.data;\n if(!/^HR-[0-9a-f]{32}$/.test(reference)||!['test','live'].includes(mode)||api?.status!==true||d?.status!=='success'||d?.reference!==reference||d?.currency!=='NGN'||d?.domain!==mode||d?.channel!==(mode==='test'?'card':'bank_transfer')||!Number.isSafeInteger(d?.amount)||d.amount<=0||d.amount>99999999999999||typeof d?.paid_at!=='string'||!Number.isFinite(Date.parse(d.paid_at)))throw Error('Paystack verification did not match the expected charge.');\n let meta=d.metadata;if(typeof meta==='string'){try{meta=JSON.parse(meta);}catch{throw Error('Paystack payment metadata is missing.');}}\n const payment=meta?.payment_id;if(typeof payment!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(payment))throw Error('Paystack payment metadata is missing.');\n return {p_reference:reference,p_payment:payment,p_kobo:d.amount,p_currency:d.currency,p_mode:mode,p_paid_at:d.paid_at};\n}\nreturn [{json:verifiedCharge($input.first().json.body,$('Classify signature result').first().json.reference,mode)}];"
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000039",
+      "name": "Confirm exact charge atomically",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2070,
+        -230
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.HOMERENTS_SUPABASE_URL + '/rest/v1/rpc/confirm_verified_paystack' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 8000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000040",
+      "name": "Validate confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2300,
+        -230
+      ],
+      "parameters": {
+        "jsCode": "const uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);\nconst r=$input.first().json.body;if(!uuid(r)||r!==$('Validate verified charge').first().json.p_payment)throw Error('Verified charge was not recorded; check the payment reference.');return [{json:{received:true}}];"
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000041",
+      "name": "Acknowledge charge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2530,
+        -230
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000042",
+      "name": "Ignore valid unrelated event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1620,
+        40
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {received:true} }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000043",
+      "name": "Reject signature",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1390,
+        230
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {error:'Invalid signature'} }}",
+        "options": {
+          "responseCode": 401
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Paystack event": {
+      "main": [
+        [
+          {
+            "node": "Read raw payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read raw payload": {
+      "main": [
+        [
+          {
+            "node": "Signature headers present?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature headers present?": {
+      "main": [
+        [
+          {
+            "node": "Check raw signature",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check raw signature": {
+      "main": [
+        [
+          {
+            "node": "Classify signature result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify signature result": {
+      "main": [
+        [
+          {
+            "node": "Signature valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signature valid?": {
+      "main": [
+        [
+          {
+            "node": "Homerents charge success?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject signature",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Homerents charge success?": {
+      "main": [
+        [
+          {
+            "node": "Reverify with Paystack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignore valid unrelated event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reverify with Paystack": {
+      "main": [
+        [
+          {
+            "node": "Validate verified charge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate verified charge": {
+      "main": [
+        [
+          {
+            "node": "Confirm exact charge atomically",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm exact charge atomically": {
+      "main": [
+        [
+          {
+            "node": "Validate confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate confirmation": {
+      "main": [
+        [
+          {
+            "node": "Acknowledge charge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Lagos",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

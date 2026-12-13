@@ -88,3 +88,4 @@ h1{font-family:'Manrope Variable',sans-serif;font-size:clamp(36px,4.2vw,59px);fo
 .deadline-chip.deadline-expired{background:#fae2df;color:#8c301f;}
 .deadline-chip.deadline-now{background:#f8d9ba;color:#743600;}
 .deadline-chip.deadline-scheduled{background:#e8e9e1;color:#40483a;}
+.checkout-link{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .65rem;}

@@ -1,0 +1,358 @@
+{
+  "name": "Homerents - Create Paystack link",
+  "nodes": [
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000001",
+      "name": "Staff link request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "homerents-paystack-link",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "ab9bc090-52e1-4b3f-8f0f-000000000201"
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000002",
+      "name": "Validate link request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        230,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const mode=$vars.HOMERENTS_PAYSTACK_MODE||'test';if(!['test','live'].includes(mode))throw Error('Paystack mode is not configured.');\nconst uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);\nconst b=$input.first().json.body;if(!uuid(b?.actor)||!uuid(b?.stay)||!uuid(b?.request)||!Number.isInteger(b?.cycles)||b.cycles<1||b.cycles>120)throw Error('Invalid payment link request.');return [{json:{p_actor:b.actor,p_stay:b.stay,p_cycles:b.cycles,p_request:b.request,p_mode:mode}}];"
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000003",
+      "name": "Reserve pending payment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.HOMERENTS_SUPABASE_URL + '/rest/v1/rpc/prepare_paystack_payment' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 8000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000004",
+      "name": "Check reservation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        690,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function paystackCheckoutUrl(url){\n return typeof url==='string'&&url===url.trim()&&/^https:\\/\\/checkout\\.paystack\\.com\\/[A-Za-z0-9_-]{1,200}$/.test(url);\n}\nfunction validEmail(value) {\n return typeof value==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$/.test(value)&&value.length<=254;\n}\nconst uuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(value);\nconst r=$input.first().json.body;if(!Array.isArray(r)||r.length!==1)throw Error('Invalid Paystack reservation.');const p=r[0];const total=Number(p.total_kobo);if(!uuid(p.payment_id)||!/^HR-[0-9a-f]{32}$/.test(p.reference)||!Number.isSafeInteger(total)||total<=0||total>99999999999999||typeof p.initialize!=='boolean')throw Error('Invalid Paystack reservation.');if(p.initialize&&!validEmail(p.email))throw Error('Invalid payment email.');if(!p.initialize&&!paystackCheckoutUrl(p.checkout_url))throw Error('Existing Paystack initialization needs reconciliation.');return [{json:{...p,total_kobo:total}}];"
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000005",
+      "name": "Create checkout?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ab9bc090-52e1-4b3f-8f0f-000000000105",
+              "leftValue": "={{ $json.initialize }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000006",
+      "name": "Initialize in Paystack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1150,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.paystack.co/transaction/initialize",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({email:$json.email,amount:String($json.total_kobo),currency:'NGN',reference:$json.reference,channels:[$('Validate link request').first().json.p_mode === 'test' ? 'card' : 'bank_transfer'],callback_url:$vars.HOMERENTS_APP_URL + '/payment-return',metadata:JSON.stringify({payment_id:$json.payment_id})}) }}",
+        "options": {
+          "timeout": 8000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000007",
+      "name": "Validate checkout URL",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1380,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "function paystackCheckoutUrl(url){\n return typeof url==='string'&&url===url.trim()&&/^https:\\/\\/checkout\\.paystack\\.com\\/[A-Za-z0-9_-]{1,200}$/.test(url);\n}\nconst p=$('Check reservation').first().json;const r=$input.first().json.body;if(r?.status!==true||r.data?.reference!==p.reference||!paystackCheckoutUrl(r.data?.authorization_url))throw Error('Paystack returned an unexpected checkout response.');return [{json:{p_payment:p.payment_id,p_reference:p.reference,p_url:r.data.authorization_url}}];"
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000008",
+      "name": "Save checkout URL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1610,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.HOMERENTS_SUPABASE_URL + '/rest/v1/rpc/save_paystack_checkout' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 8000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "responseFormat": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000009",
+      "name": "Build link response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const mode=$vars.HOMERENTS_PAYSTACK_MODE||'test';if(!['test','live'].includes(mode))throw Error('Paystack mode is not configured.');\nif($input.first().json.body!==true)throw Error('Checkout URL could not be saved. Reconcile the reference in Paystack.');const saved=$('Validate checkout URL').first().json;const quote=$('Check reservation').first().json;return [{json:{url:saved.p_url,reference:saved.p_reference,amountKobo:quote.total_kobo,mode}}];"
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000010",
+      "name": "Return new link",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2070,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "ab9bc090-52e1-4b3f-8f0f-000000000011",
+      "name": "Return existing link",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1150,
+        130
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {url:$json.checkout_url,reference:$json.reference,amountKobo:$json.total_kobo,mode:$('Validate link request').first().json.p_mode} }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Staff link request": {
+      "main": [
+        [
+          {
+            "node": "Validate link request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate link request": {
+      "main": [
+        [
+          {
+            "node": "Reserve pending payment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reserve pending payment": {
+      "main": [
+        [
+          {
+            "node": "Check reservation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check reservation": {
+      "main": [
+        [
+          {
+            "node": "Create checkout?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create checkout?": {
+      "main": [
+        [
+          {
+            "node": "Initialize in Paystack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return existing link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Initialize in Paystack": {
+      "main": [
+        [
+          {
+            "node": "Validate checkout URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate checkout URL": {
+      "main": [
+        [
+          {
+            "node": "Save checkout URL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save checkout URL": {
+      "main": [
+        [
+          {
+            "node": "Build link response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build link response": {
+      "main": [
+        [
+          {
+            "node": "Return new link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Lagos",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

@@ -30,7 +30,7 @@ before(async () => {
   grant usage on schema storage to anon,authenticated;
   grant select on storage.objects to anon,authenticated;
  `);
- for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql','20261213055000_paystack.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  await db.exec(`
   insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
   insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
@@ -339,4 +339,51 @@ test('authorized resend uses separate audit job, reuses original invoice, and ca
  await service();assert.equal((await finish(second))[0].ok,true);assert.deepEqual(await paid(id),original);
  assert.deepEqual(await q('select expires_at from public.stays where id=$1',[stayA]),originalExpiry);
  await actor(admin);await rejected(()=>resend(id),'23514');
+}));
+
+test('Paystack gross-up nets exact kobo, including waived flat fee, discontinuity and cap',async()=>{
+ const fee=g=>Math.min(200000,Math.floor((g*15+500)/1000)+(g<250000?0:10000));
+ for(const rent of [1,100,200000,246249,246250,246251,249999,250000,250001,12500000,12650000,100000000]){
+  const [row]=await q(`select (private.paystack_gross($1::numeric/100,.015,100,2500,2000)*100)::bigint as gross`,[rent]);
+  const gross=Number(row.gross);assert.equal(gross-fee(gross),rent);assert.ok(gross>=rent&&gross<=rent+200000);
+  if(rent===100000000)assert.equal(gross,rent+200000);
+  if(rent===200000)assert.ok(gross<250000);
+ }
+ assert.deepEqual(await q('select private.paystack_gross(100,0,0,0,0) as gross'),[{gross:'100.00'}]);
+ await assert.rejects(q('select private.paystack_gross(100,1,0,0,0)'),{code:'23514'});
+});
+
+test('only n8n service can quote and confirm Paystack, verifies exact amount, and duplicate webhook has one effect',async()=>paymentTransaction(async(actor,service,root)=>{
+ const req=uuid(961),args=[manager,stayA,1,req,'test'];
+ const prepare=(input=args)=>q('select * from public.prepare_paystack_payment($1,$2,$3,$4,$5)',input);
+ const finalize=(input)=>q('select public.confirm_verified_paystack($1,$2,$3,$4,$5,$6) as id',input);
+ const bad=async(fn,code)=>{await db.exec('savepoint charge_test');await assert.rejects(fn,{code});await db.exec('rollback to savepoint charge_test');};
+ await actor(manager);await bad(()=>prepare(),'42501');
+ await service();await bad(()=>prepare([agent,...args.slice(1)]),'42501');
+ const [reserved]=await prepare();const {payment_id:id,reference,total_kobo}=reserved;
+ assert.equal(reserved.initialize,true);assert.equal(reserved.email,'alpha@example.com');assert.match(reference,/^HR-[0-9a-f]{32}$/);
+ assert.deepEqual((await prepare())[0],{...reserved,initialize:false,email:null});
+ await bad(()=>prepare([manager,stayA,1,uuid(962),'test']),'23514');
+ const url='https://checkout.paystack.com/test-fixture';
+ await bad(()=>q('select public.save_paystack_checkout($1,$2,$3)',[id,reference,'https://bad.example/test']),'23514');
+ assert.deepEqual(await q('select public.save_paystack_checkout($1,$2,$3) as ok',[id,reference,url]),[{ok:true}]);
+ assert.equal((await prepare())[0].checkout_url,url);
+ const paidAt=new Date().toISOString();const confirmed=[reference,id,Number(total_kobo),'NGN','test',paidAt];
+ await actor(manager);await bad(()=>finalize(confirmed),'42501');await bad(()=>confirm(id),'42501');
+ await service();await bad(()=>finalize([reference,id,Number(total_kobo)-1,'NGN','test',paidAt]),'23514');
+ await bad(()=>finalize([reference,id,total_kobo,'USD','test',paidAt]),'23514');await bad(()=>finalize([reference,id,total_kobo,'NGN','live',paidAt]),'23514');
+ await bad(()=>finalize([reference,uuid(999),total_kobo,'NGN','test',paidAt]),'23514');
+ await root();assert.deepEqual(await q('select status,invoice_number from public.payments where id=$1',[id]),[{status:'pending',invoice_number:null}]);
+ assert.equal((await q('select count(*)::int as n from public.invoice_jobs where payment_id=$1',[id]))[0].n,0);
+ await service();assert.deepEqual(await finalize(confirmed),[{id}]);assert.deepEqual(await finalize(confirmed),[{id}]);
+ await root();assert.equal((await q('select expires_at from public.stays where id=$1',[stayA]))[0].expires_at.toISOString(),'2027-01-01T11:00:00.000Z');
+ const [payment]=await q('select status,invoice_number,paid_at from public.payments where id=$1',[id]);assert.equal(payment.status,'paid');assert.match(payment.invoice_number,/^INV-/);assert.equal(payment.paid_at.toISOString(),paidAt);
+ const jobs=await q('select payload from public.invoice_jobs where payment_id=$1',[id]);assert.equal(jobs.length,1);assert.equal(jobs[0].payload.rent,10000);assert.equal(jobs[0].payload.paystack_fee,(Number(total_kobo)-1000000)/100);
+}));
+
+test('a verified charge on a changed stay is held for reconciliation, not credited to the wrong stay',async()=>paymentTransaction(async(_actor,service,root)=>{
+ await service();const [r]=await q('select * from public.prepare_paystack_payment($1,$2,1,$3,$4)',[manager,stayA,uuid(967),'test']);
+ await root();await q("update public.stays set expires_at='2027-01-15 11:00Z' where id=$1",[stayA]);
+ await service();await db.exec('savepoint reconcile');await assert.rejects(q('select public.confirm_verified_paystack($1,$2,$3,$4,$5,$6)',[r.reference,r.payment_id,r.total_kobo,'NGN','test',new Date().toISOString()]),/Stay changed/);await db.exec('rollback to savepoint reconcile');
+ await root();assert.deepEqual(await q('select status,invoice_number from public.payments where id=$1',[r.payment_id]),[{status:'pending',invoice_number:null}]);
 }));

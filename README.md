@@ -1,6 +1,6 @@
 # Homerents · Stage 3 / Manual payments
 
-Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch contains the foundation, records and **Stage 3 manual payments and invoice automation**. Paystack, reminders and financial reports follow in later stages. Do not load real tenant information into the test environment.
+Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch contains the foundation, records and **Stage 3 manual payments and invoice automation**. Finance Stage 3 adds Paystack checkout and its verification webhook. Reminders and complete financial reports follow in later stages. Do not load real tenant information into the test environment.
 
 ## Local preview and tests
 
@@ -49,6 +49,13 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 - **Finances** is a manager-only collections view: confirmed rent for the current Lagos month excluding fees, and pending rent across all dates. It is not profit, available cash, arrears, commissions, or owner balances.
 - Apply `20261213053000_workspace_visibility.sql` before deploying this revision. If the existing hosted database was migrated with the connector, do **not** push an unaligned local history; consult `Homerents-Hosted-Migrations.md` outside the source folder and apply only the new migration through the agreed deployment process. The optional demo route stays fictional and read-only.
 
+## Finance Stage 3: Paystack
+
+- Managers and admins can create a checkout link under **Payments → Create Paystack link** and copy it to share. The saved link remains available in **Pending**. Agents and owners cannot create links or confirm Paystack payments by hand. The Stage 3 app does not publish a tenant pay-token page.
+- The database quotes the tenant-facing amount from the settings and stores rent, fee and gross separately. See [Paystack Nigeria pricing](https://paystack.com/pricing) and the [n8n setup and test checklist](n8n/README.md#paystack-checkout-and-webhook). Live checkout currently uses Nigerian bank transfer; test checkout uses Paystack test cards. Confirm actual channel pricing and settlement in your account before live use.
+- The n8n webhook verifies the raw signature through a protected Next.js helper, then calls the Paystack Verify API and uses a service-only database transaction to match the saved charge, extend the stay, and queue the invoice. If a Stay changed after issuing a link, the charge requires manual reconciliation instead of blindly extending another term. The callback screen never marks a payment as paid.
+- Apply `20261213055000_paystack.sql` after the preceding migrations. Test with an isolated Supabase database, workflow pair, Paystack test key and inbox before you configure live. Never run these tests against real tenant records.
+
 ## Connect a fresh Supabase test project
 
 1. In the Supabase dashboard choose **New project** → use your existing organisation (or create a separate one if you want separate billing/ownership) → name it **homerents-test**. Choose a region appropriate for your operation. Generate and save the database password in your password manager; don't send it in chat or add it to Git. Check the displayed plan and cost before creating it.
@@ -76,6 +83,11 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 | `APP_ORIGIN` | Trusted canonical origin used to construct Auth recovery links | Not a secret; read server-side |
 | `HOMERENTS_DEMO_PREVIEW` | Optional `1` to enable the fictional preview locally; ignored on Vercel | No secrets; server-side |
 | `SUPABASE_SERVICE_ROLE_KEY` | Optional for staff invoice download signing | **No — privileged server secret only** |
+| `N8N_HOMERENTS_LINK_URL` | Production URL of the **staff link** n8n webhook in the corresponding test/live environment | Server-only |
+| `N8N_HOMERENTS_LINK_TOKEN` | Random 32+ character token matching n8n staff webhook Header Auth | **No — secret** |
+| `PAYSTACK_SIGNATURE_BRIDGE_TOKEN` | Separate random 32+ character token for n8n’s signature-helper request | **No — secret** |
+| `PAYSTACK_WEBHOOK_SECRET` | Paystack mode-specific `whsec_…` signing secret for modern `Paystack-Signature` | **No — secret** |
+| `PAYSTACK_LEGACY_SECRET_KEY` | Optional mode-specific `sk_…` key for legacy `x-paystack-signature` | **No — secret** |
 | `VERCEL_URL` | Vercel-supplied fallback for `APP_ORIGIN`, https assumed | Not a secret |
 
 Normal app sign-in and payment entry do not need a service-role key. For signing invoice downloads and running invoice jobs, keep privileged credentials only on the server or in n8n credentials, never in `NEXT_PUBLIC_*`, Git or exports.
@@ -101,7 +113,7 @@ Normal app sign-in and payment entry do not need a service-role key. For signing
 - `lib/`, `proxy.ts` — Supabase SSR sessions and validated server actions.
 - `supabase/migrations/` — schema and indexes, scoped grants and RLS, owner-safe projections, audit logging and three private file buckets.
 - `tests/` — executable database permission and integrity tests with transactional fake fixtures and Stage 2 CSV/seed checks.
-- `n8n/` — importable invoice and error workflow JSON files, plus setup notes.
+- `n8n/` — importable invoice, Paystack and error workflow JSON files, plus setup notes.
 
 ## Important choices
 

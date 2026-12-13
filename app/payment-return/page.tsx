@@ -1,0 +1,2 @@
+export const metadata={title:'Payment submitted'};
+export default function PaymentReturn(){return <main className="desk-bg"><section className="desk" style={{maxWidth:620,margin:'2rem auto',minHeight:0,padding:'2rem'}}><span className="records-eyebrow"><i/> HOMERENTS · PAYMENTS</span><h1 style={{fontSize:'1.8rem',fontWeight:800,margin:'.6rem 0'}}>Thank you</h1><p>We’ll email your invoice after your payment is verified. If you need help, contact your property manager.</p></section></main>;}
