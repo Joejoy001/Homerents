@@ -1,6 +1,6 @@
 # Homerents · Stage 3 / Manual payments
 
-Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch contains the foundation, records and **Stage 3 manual payments and invoice automation**. Finance Stage 3 adds Paystack checkout and its verification webhook. Reminders and complete financial reports follow in later stages. Do not load real tenant information into the test environment.
+Private property management workspace for Nigeria. Next.js App Router, TypeScript and Tailwind; Supabase Auth, Postgres and private Storage; Vercel deployment. This branch contains the foundation, records and **Stage 3 manual payments and invoice automation**. Finance Stages 3–6 add verified Paystack checkout, repairs, statements and payouts, and the manager and owner finance dashboards. The separate reminders and full overdue follow-up modules are not part of this finance release. Do not load real tenant information into the test environment.
 
 ## Local preview and tests
 
@@ -70,6 +70,14 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 - Managers and admins record existing owner payouts or management fee withdrawals. This does not move money. The withdrawal is assigned to the quarter whose commission was withdrawn, while the payment date records when it actually happened. The quarterly financial RPC uses posted statement commission and carries negative remaining values as a visible over-withdrawal.
 - Apply `20261213061000_statements_payouts.sql` and follow [the n8n statement setup](n8n/README.md#owner-statements-and-payout-reporting) for the new workflow and its manager error handler.
 
+## Finance Stage 6: Manager dashboard and owner portal
+
+- **Finances** shows the selected Lagos quarter’s rent collected and repairs, commission earned on posted statements, management fee withdrawals assigned to the quarter and the remaining fee. All-time owner balances use statement amounts owed less owner payouts; negative balances are carried forward. This is not a bank statement or a cash-at-bank figure.
+- Owners land on **Overview** after signing in. They see only their linked owner’s properties, unit tenant names, property rent/repair totals, lifetime statement figures, payouts and balance. Private statement downloads are authorized by RLS and signed for 60 seconds.
+- In **Owners → owner details → Portal login**, the manager can create one new account for the owner’s saved email. No password is displayed or sent by staff. The owner uses **Forgot password** to prove mailbox access and choose their password. The app never auto-links an existing Supabase Auth account; if the email is already in use, a trusted project administrator must review the existing account. Editing the owner contact email does not automatically change the login identity.
+- **Finances → Business settings** configures invoice/statement business details, bank details and rates for future Paystack checkouts. The database restricts settings to the manager and validates them. Apply `20261213062000_finance_dashboards.sql` after the previous migrations. If existing data already has multiple logins for the same owner, reconcile before applying the one-login-per-owner index.
+- A read-only fictional manager dashboard is available at `/records-preview?section=finances` when `HOMERENTS_DEMO_PREVIEW=1` locally. The public Vercel deployment cannot enable this demo route.
+
 ## Connect a fresh Supabase test project
 
 1. In the Supabase dashboard choose **New project** → use your existing organisation (or create a separate one if you want separate billing/ownership) → name it **homerents-test**. Choose a region appropriate for your operation. Generate and save the database password in your password manager; don't send it in chat or add it to Git. Check the displayed plan and cost before creating it.
@@ -85,7 +93,7 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
    where id = '<paste the actual Auth user UUID here>'::uuid;
    ```
 
-   Verify one row was inserted. Anonymous signup and self-assigned roles aren't supported. An owner profile also needs an existing `owner_id`. Manager-driven owner provisioning comes in a later stage.
+   Verify one row was inserted. Anonymous signup and self-assigned roles aren't supported. An owner profile also needs an existing `owner_id`. Managers provision new owner logins from the owner details page after setting the server-only service role key.
 6. Copy `.env.example` to `.env.local`, fill in the project URL and publishable key, restart Next.js, then verify sign-in, sign-out and a real password reset using the test account. Keep the preview isolated until this smoke test passes.
 
 ### Environment variables
@@ -96,7 +104,7 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key; the user session is constrained by database RLS | Yes |
 | `APP_ORIGIN` | Trusted canonical origin used to construct Auth recovery links | Not a secret; read server-side |
 | `HOMERENTS_DEMO_PREVIEW` | Optional `1` to enable the fictional preview locally; ignored on Vercel | No secrets; server-side |
-| `SUPABASE_SERVICE_ROLE_KEY` | Server-only for staff invoice download signing and repair receipt upload/signing | **No — privileged server secret only** |
+| `SUPABASE_SERVICE_ROLE_KEY` | Staff invoice/receipt signing, owner statement signing and owner account setup | **No — privileged server secret only** |
 | `N8N_HOMERENTS_LINK_URL` | Production URL of the **staff link** n8n webhook in the corresponding test/live environment | Server-only |
 | `N8N_HOMERENTS_LINK_TOKEN` | Random 32+ character token matching n8n staff webhook Header Auth | **No — secret** |
 | `PAYSTACK_SIGNATURE_BRIDGE_TOKEN` | Separate random 32+ character token for n8n’s signature-helper request | **No — secret** |
@@ -106,20 +114,9 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 
 Normal app sign-in and payment entry do not need a service-role key. For private receipt uploads, signing downloads, and running invoice jobs, keep privileged credentials only on the server or in n8n credentials, never in `NEXT_PUBLIC_*`, Git or exports.
 
-## Upload and deploy a preview
+## Deploy a preview
 
-- Review branch: `stage-3-payments` for `Joejoy001/Homerents`. If you receive the source ZIP, extract its contents at the checkout root (review before overwriting files), review the files, and use your authenticated Git session to commit and push:
-
-  ```sh
-  git switch -c stage-3-payments
-  git add .
-  git commit -m "Build Homerents Stage 3 manual payments"
-  git push -u origin stage-3-payments
-  ```
-
-  If the review branch is already checked out, skip the `git switch` command. An empty GitHub repository may make the first pushed branch the default branch. Do not rely on a branch push to make a preview; explicitly select a preview deployment and leave production untouched.
-- On Vercel open the **homerents** project. Under **Settings → Git**, connect `Joejoy001/Homerents` after authorising the Vercel GitHub integration. Confirm the selected Vercel plan allows your intended business use before deploying. Set the three app variables for **Preview** only and deploy a preview. If setting the environment before you know the preview's URL, deploy first with the system origin fallback, then set the exact `APP_ORIGIN`, allowlist it in Supabase and redeploy. You can also use `vercel link` then `vercel` locally with the authenticated Vercel CLI, linked to the existing project, without `--prod`.
-- Verify anonymous `/workspace` redirects to sign-in, your test account can log in, and the recovery email opens the correct preview. Don't publish to production as part of Stage 3.
+Use the [deployment checklist](DEPLOYMENT.md) for the existing Supabase migration history, isolated Vercel preview, and the controlled Auth, Storage, n8n/Gmail and Paystack tests. Do not treat a successful build as approval to roll out production.
 
 ## Repository map
 

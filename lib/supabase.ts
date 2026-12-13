@@ -2,9 +2,9 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { supabaseConfig } from './supabase-config';
 export async function getSupabase() {
+  const store = await cookies();
   const config = supabaseConfig();
   if (!config) return null;
-  const store = await cookies();
   return createServerClient(config.url, config.key, {
     cookies: {
       getAll: () => store.getAll(),

@@ -510,7 +510,7 @@
         280
       ],
       "parameters": {
-        "jsCode": "function validEmail(value) {\n return typeof value==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$/.test(value)&&value.length<=254;\n}\nconst to=$vars.HOMERENTS_MANAGER_EMAIL;if(!validEmail(to))throw Error('Configure HOMERENTS_MANAGER_EMAIL.');\nreturn [{json:{to,message:'An statement step failed. Open the n8n execution and review the statement job state. A send with an uncertain outcome must be reconciled in Gmail before being retried.'}}];"
+        "jsCode": "function validEmail(value) {\n return typeof value==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$/.test(value)&&value.length<=254;\n}\nconst to=$vars.HOMERENTS_MANAGER_EMAIL;if(!validEmail(to))throw Error('Configure HOMERENTS_MANAGER_EMAIL.');\nreturn [{json:{to,message:'A statement step failed. Open the n8n execution and review the statement job state. A send with an uncertain outcome must be reconciled in Gmail before being retried.'}}];"
       }
     },
     {
@@ -562,7 +562,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        250,
+        460,
         -420
       ],
       "parameters": {
@@ -585,17 +585,41 @@
       }
     },
     {
+      "id": "a2ed3fe4-76cb-4672-8e8e-000000000033",
+      "name": "Automatic closing enabled?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        230,
+        -420
+      ],
+      "parameters": {
+        "jsCode": "return $vars.HOMERENTS_STATEMENT_AUTO_CLOSE === 'true' ? $input.all() : [];"
+      }
+    },
+    {
       "id": "a2ed3fe4-76cb-4672-8e8e-000000000032",
       "name": "Check period creation",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        490,
+        690,
         -420
       ],
       "parameters": {
         "jsCode": "const r=$input.first().json.body;if(!Number.isInteger(r?.queued)||!Number.isInteger(r?.failed))throw Error('Invalid statement scheduler response');if(r.failed)throw Error('One or more owners need statement period reconciliation');return [];"
       }
+    },
+    {
+      "id": "a2ed3fe4-76cb-4672-8e8e-000000000034",
+      "name": "Manual delivery sweep",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        175
+      ],
+      "parameters": {}
     }
   ],
   "pinData": {},
@@ -855,6 +879,17 @@
       "main": [
         [
           {
+            "node": "Automatic closing enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Automatic closing enabled?": {
+      "main": [
+        [
+          {
             "node": "Queue closed periods",
             "type": "main",
             "index": 0
@@ -867,6 +902,17 @@
         [
           {
             "node": "Check period creation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual delivery sweep": {
+      "main": [
+        [
+          {
+            "node": "Claim statements",
             "type": "main",
             "index": 0
           }

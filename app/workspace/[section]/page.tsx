@@ -13,7 +13,7 @@ export default async function RecordsPage({params,searchParams}:{params:Promise<
  const detail=(section==='owners'||section==='occupants')&&typeof query.id==='string'?query.id:undefined;
  if(detail!==undefined&&(section==='owners'||section==='occupants')){
   if(!records[section].some(person=>person.id===detail))notFound();
-  return <WorkspaceShell role={ctx.profile.role} name={ctx.profile.full_name} active={section}><PersonDetails kind={section} id={detail} records={records} editable={canEdit(ctx.profile.role,section,true)}/></WorkspaceShell>;
+  return <WorkspaceShell role={ctx.profile.role} name={ctx.profile.full_name} active={section}><PersonDetails kind={section} id={detail} records={records} editable={canEdit(ctx.profile.role,section,true)} loginReady={query.login==='ready'}/></WorkspaceShell>;
  }
  return <WorkspaceShell role={ctx.profile.role} name={ctx.profile.full_name} active={section==='units'?'properties':section}>
  {section==='properties'?<Portfolio now={Date.now()} records={records} role={ctx.profile.role} query={q} saved={query.saved==='1'} current={typeof query.property==='string'?query.property:''} filter={statuses.find(s=>s===query.status)||''}/>:<RecordsList section={section} records={records} role={ctx.profile.role} q={q} notice={query.saved==='1'?'Record saved.':query.ended==='1'?'Stay ended.':undefined}/>}</WorkspaceShell>;

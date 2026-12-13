@@ -21,18 +21,18 @@ before(async () => {
  await db.exec(`
   create role anon; create role authenticated; create role service_role bypassrls;
   create schema auth; create schema storage;
-  create table auth.users(id uuid primary key);
+  create table auth.users(id uuid primary key,email text);
   create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
   grant usage on schema auth to anon,authenticated,service_role;
   create table storage.buckets(id text primary key,name text not null,public boolean not null);
-  create table storage.objects(id uuid, bucket_id text references storage.buckets(id), name text);
+  create table storage.objects(id uuid, bucket_id text references storage.buckets(id), name text, metadata jsonb);
   alter table storage.objects enable row level security;
   grant usage on schema storage to anon,authenticated;
   grant select on storage.objects to anon,authenticated;
  `);
- for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql','20261213055000_paystack.sql','20261213060000_repair_costs.sql','20261213061000_statements_payouts.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql','20261213055000_paystack.sql','20261213060000_repair_costs.sql','20261213061000_statements_payouts.sql','20261213062000_finance_dashboards.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  await db.exec(`
-  insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
+  insert into auth.users(id) values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
   insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
   insert into profiles(id,full_name,email,role,owner_id) values
     ('${manager}','Test Manager','manager@example.com','manager',null), ('${admin}','Test Admin','admin@example.com','admin',null),
@@ -450,15 +450,65 @@ test('statements use Lagos bounds, rent only, fixed repairs, snapshot rates, ide
  await bad(()=>q('select * from public.claim_statement_jobs()'),'42501');
  await service();const jobs=await q('select * from public.claim_statement_jobs()');assert.equal(jobs.length,2);assert.equal(jobs.find(j=>j.statement_id===a.id).payload.owner_email,'a@example.com');
  const job=jobs.find(j=>j.statement_id===a.id);const call=fn=>q(`select public.${fn}($1,$2) as ok`,[job.job_id,job.lease_token]);
- assert.deepEqual(await call('statement_begin_send'),[{ok:true}]);assert.deepEqual(await call('statement_finish'),[{ok:true}]);
+ assert.deepEqual(await call('statement_begin_send'),[{ok:false}]);
+ await root();await q(`insert into storage.objects(id,bucket_id,name,metadata) values(gen_random_uuid(),'statements',$1,'{"mimetype":"application/pdf","size":100}')`,[`owners/${a.id}.pdf`]);
+ await service();assert.deepEqual(await call('statement_begin_send'),[{ok:true}]);assert.deepEqual(await call('statement_finish'),[{ok:true}]);
  await actor(manager);const [{id:resend}]=await q('select public.request_statement_resend($1) as id',[a.id]);await bad(()=>q('select public.request_statement_resend($1)',[a.id]),'23514');
  await service();const [duplicate]=await q('select * from public.claim_statement_jobs()');assert.equal(duplicate.job_id,resend);assert.equal(duplicate.payload.resend,true);
  assert.deepEqual(await q('select public.statement_begin_send($1,$2) as ok',[duplicate.job_id,duplicate.lease_token]),[{ok:true}]);
  await q("select public.statement_fail($1,$2,'uncertain Gmail result')",[duplicate.job_id,duplicate.lease_token]);assert.deepEqual(await q('select * from public.claim_statement_jobs()'),[]);
+ await actor(admin);assert.deepEqual(await q('select state,is_resend from public.statement_delivery_status() where statement_id=$1',[a.id]),[{state:'uncertain',is_resend:true}]);
+ await actor(ownerA);await bad(()=>q('select * from public.statement_delivery_status()'),'42501');
 }));
 
 test('statement scheduler is repeat-safe for closed Lagos cycles',async()=>paymentTransaction(async(actor,service)=>{
  await actor(manager);await q("update public.owners set statement_frequency='monthly' where id=$1",[orgB]);
  await service();const [{result}]=await q('select public.schedule_owner_statements() as result');assert.ok(result.queued+result.failed<=2);
  const [again]=await q('select public.schedule_owner_statements() as result');assert.equal(again.result.queued,0);
+}));
+
+test('dashboard balances include negative statements, exclude management withdrawals, and stay owner-scoped',async()=>paymentTransaction(async(actor,_service,root)=>{
+ await root();await q(`insert into public.statements(owner_id,period_start,period_end,rent_collected,commission_rate,commission_amount,repairs_total,amount_owed) values($1,'2025-11-01','2025-12-01',0,.09,0,8000,-8000)`,[orgA]);
+ await actor(manager);const a=(await q('select * from public.manager_owner_balances() order by owner_id'))[0];
+ assert.deepEqual(a,{owner_id:orgA,owner_name:'Owner Alpha',total_owed:'600.00',total_paid:'1000.00',balance:'-400.00'});
+ await actor(ownerA);assert.deepEqual(await q('select owner_name,owed,payouts,balance from public.owner_portal_summary()'),[{owner_name:'Owner Alpha',owed:'600.00',payouts:'1000.00',balance:'-400.00'}]);
+ assert.deepEqual(await q('select * from public.owner_property_collections()'),[{property_id:propA,rent:'10000.00',repairs:'2500.00'}]);
+ assert.deepEqual(await q('select * from public.manager_owner_balances()'),[]);
+ await actor(ownerB);assert.deepEqual(await q('select * from public.owner_property_collections()'),[{property_id:propB,rent:'20000.00',repairs:'4500.00'}]);
+ await actor(agent);assert.deepEqual(await q('select * from public.owner_portal_summary()'),[]);assert.deepEqual(await q('select * from public.manager_owner_balances()'),[]);
+}));
+
+test('manager settings updates are validated and atomic; admin cannot read or edit',async()=>paymentTransaction(async(actor)=>{
+ const values={business_name:'Test Rentals',business_email:'receipts@example.com',business_address:'Ibadan',bank_name:'Test bank',bank_account_name:'Test Rentals',bank_account_number:'0123456789',paystack_percent:'0.015',paystack_flat:'100.00',paystack_flat_waived_below:'2500',paystack_cap:'2000'};
+ const save=data=>q('select public.save_business_settings($1::jsonb) as saved',[JSON.stringify(data)]);
+ await actor(admin);assert.deepEqual(await q('select * from public.settings'),[]);
+ await db.exec('savepoint settings_admin');await assert.rejects(save(values),denied);await db.exec('rollback to savepoint settings_admin');
+ await actor(manager);assert.deepEqual(await save(values),[{saved:true}]);
+ await db.exec('savepoint bad_settings');await assert.rejects(save({...values,business_name:'Should not persist',paystack_percent:'1.1'}),{code:'23514'});await db.exec('rollback to savepoint bad_settings');
+ assert.equal((await q("select value from public.settings where key='business_name'"))[0].value,'Test Rentals');
+}));
+
+test('owner portal setup links only a matching, unused Auth user and audits the manager',async()=>paymentTransaction(async(actor,service,root)=>{
+ const org=uuid(1300),acct=uuid(1301),badAcct=uuid(1302);await root();
+ await q("insert into public.owners(id,name,email) values($1,'Portal Demo','portal@example.com')",[org]);
+ await q("insert into auth.users(id,email) values($1,'portal@example.com'),($2,'unrelated@example.com')",[acct,badAcct]);
+ const link=(creator,account)=>q('select public.link_owner_portal_account($1,$2,$3) as id',[creator,org,account]);
+ const fails=async(fn,code)=>{await db.exec('savepoint portal_link');await assert.rejects(fn,{code});await db.exec('rollback to savepoint portal_link');};
+ await actor(manager);await fails(()=>link(manager,acct),'42501');
+ await service();await fails(()=>link(admin,acct),'42501');await fails(()=>link(manager,badAcct),'23514');
+ assert.deepEqual(await link(manager,acct),[{id:acct}]);await fails(()=>link(manager,acct),'23505');
+ await root();assert.deepEqual(await q("select actor_id from public.audit_events where entity_table='profiles' and entity_id=$1",[acct]),[{actor_id:manager}]);
+ await actor(manager);assert.deepEqual(await q('select public.manager_owner_login_exists($1) as exists',[org]),[{exists:true}]);
+ await actor(acct);assert.equal((await q('select owner_name from public.owner_portal_summary()'))[0].owner_name,'Portal Demo');
+}));
+
+test('a reclaimed statement lease fences old workers and exhausted preparation does not requeue',async()=>paymentTransaction(async(actor,service,root)=>{
+ await actor(manager);const [{id}]=await q("select public.generate_owner_statement($1,'2025-07-01','monthly') as id",[orgA]);
+ await service();const [first]=await q('select * from public.claim_statement_jobs()');assert.equal(first.statement_id,id);
+ await root();await q("update public.statement_jobs set lease_until=statement_timestamp()-interval '1 second' where id=$1",[first.job_id]);
+ await service();const [second]=await q('select * from public.claim_statement_jobs()');assert.notEqual(second.lease_token,first.lease_token);
+ assert.deepEqual(await q("select public.statement_fail($1,$2,'stale') as ok",[first.job_id,first.lease_token]),[{ok:false}]);
+ await root();await q("update public.statement_jobs set attempts=5,lease_until=statement_timestamp()-interval '1 second' where id=$1",[first.job_id]);
+ await service();assert.deepEqual(await q('select * from public.claim_statement_jobs()'),[]);
+ await actor(manager);assert.deepEqual(await q('select state from public.statement_delivery_status() where statement_id=$1',[id]),[{state:'failed'}]);
 }));

@@ -96,3 +96,17 @@ h1{font-family:'Manrope Variable',sans-serif;font-size:clamp(36px,4.2vw,59px);fo
 .repair-description{white-space:normal;overflow-wrap:anywhere;}
 
 .repair-report-link{margin-left:.35rem;}
+
+.financial-period{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.75rem;margin:0 0 1rem;}
+.financial-period h2{font-size:1.35rem;font-weight:800;}.financial-period p{font-size:.8rem;color:#625747;}
+.financial-metrics{grid-template-columns:repeat(3,minmax(0,1fr));}
+.financial-metrics small{line-height:1.3;}.financial-metrics strong{overflow-wrap:anywhere;}
+.owner-property-panel{border:1px solid #e7ddc8;border-radius:.7rem;padding:.8rem;margin:.65rem 0;}
+.owner-property-panel>header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.6rem;padding-bottom:.55rem;}
+.owner-property-panel header a{display:flex;align-items:center;gap:.35rem;}.owner-property-panel header small{display:block;font-size:.75rem;color:#625747;}
+@media(max-width:760px){.financial-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:420px){.financial-metrics{grid-template-columns:1fr;}}
+
+.settings-fields{margin-top:.9rem;}
+
+.collection-activity{margin-top:1rem;}

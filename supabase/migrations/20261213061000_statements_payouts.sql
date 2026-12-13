@@ -142,7 +142,10 @@ language plpgsql security definer set search_path='' as $$
 declare sid uuid; resend boolean;
 begin
  update public.statement_jobs set state='sending',lease_until=statement_timestamp()+interval '15 minutes'
- where id=p_job and lease_token=p_lease and state='processing' and lease_until>statement_timestamp() returning statement_id,is_resend into sid,resend;
+ where id=p_job and lease_token=p_lease and state='processing' and lease_until>statement_timestamp()
+ and exists(select 1 from storage.objects so where so.bucket_id='statements' and so.name='owners/'||statement_jobs.statement_id::text||'.pdf'
+  and so.metadata->>'mimetype'='application/pdf' and so.metadata->>'size' ~ '^[1-9][0-9]*$')
+ returning statement_id,is_resend into sid,resend;
  if sid is null then return false; end if;
  if not resend then update public.statements set pdf_path='owners/'||sid::text||'.pdf' where id=sid;end if;
  return true;
@@ -187,3 +190,15 @@ begin
 end $$;
 revoke all on function public.manager_quarter_finance(date) from public,anon,authenticated;
 grant execute on function public.manager_quarter_finance(date) to authenticated;
+
+-- Staff see delivery state without access to the queued recipient or payload.
+create function public.statement_delivery_status() returns table(statement_id uuid, state text, is_resend boolean)
+language plpgsql stable security definer set search_path='' as $$
+begin
+ if coalesce((select private.current_role()) in ('manager','admin'),false) is false then raise insufficient_privilege; end if;
+ return query select distinct on(j.statement_id) j.statement_id,
+ case when j.state='sending' and j.lease_until<statement_timestamp() then 'uncertain' else j.state end,j.is_resend
+ from public.statement_jobs j order by j.statement_id,j.created_at desc,j.is_resend desc,j.id desc;
+end $$;
+revoke all on function public.statement_delivery_status() from public,anon,authenticated;
+grant execute on function public.statement_delivery_status() to authenticated;
