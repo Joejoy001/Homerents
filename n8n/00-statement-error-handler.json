@@ -1,0 +1,83 @@
+{
+  "name": "Homerents - Statement error handler",
+  "nodes": [
+    {
+      "id": "a2ed3fe4-76cb-4672-8e8e-000000000021",
+      "name": "Workflow error",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a2ed3fe4-76cb-4672-8e8e-000000000022",
+      "name": "Prepare failure summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function validEmail(value) {\n return typeof value==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$/.test(value)&&value.length<=254;\n}\nconst to=$vars.HOMERENTS_MANAGER_EMAIL;if(!validEmail(to))throw Error('Configure HOMERENTS_MANAGER_EMAIL.');\nconst event=$input.first().json;const execution=String(event.execution?.id||'unknown').replace(/[^0-9A-Za-z_-]/g,'').slice(0,48);const step=String(event.execution?.lastNodeExecuted||'workflow start').replace(/[^0-9A-Za-z _-]/g,'').slice(0,70);return [{json:{to,message:'Execution '+execution+' failed at '+step+'. Check the workflow and statement state. Raw errors are intentionally omitted from email.'}}];"
+      }
+    },
+    {
+      "id": "a2ed3fe4-76cb-4672-8e8e-000000000023",
+      "name": "Send error summary",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ 'Homerents workflow alert' }}",
+        "emailType": "text",
+        "message": "={{ $json.message }}",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Workflow error": {
+      "main": [
+        [
+          {
+            "node": "Prepare failure summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare failure summary": {
+      "main": [
+        [
+          {
+            "node": "Send error summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Lagos",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none",
+    "saveManualExecutions": false
+  }
+}

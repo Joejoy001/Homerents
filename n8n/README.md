@@ -58,3 +58,18 @@ Finance Stage 3 adds these inactive, standalone imports:
 - A valid charge for a changed stay or conflicting shortlet reservation remains pending locally and generates an operations alert. Reconcile against Paystack and follow your refund or manual accounting procedure; do not manually mark it paid or extend a different stay. The webhook deliberately returns a non-success status on unexpected verification/confirmation errors so the provider can retry.
 - Keep execution data retention disabled. No workflow stores card data; the Paystack verification response is reduced to the charge identifiers required by Supabase before confirmation. Keep APIs, bank information and credentials out of logs, support messages and exports.
 - `npm run paystack:generate` regenerates the workflow exports from the checked-in generator.
+
+## Owner statements and payout reporting
+
+| Import | Trigger | Inputs and outputs |
+| --- | --- | --- |
+| `00-statement-error-handler.json` | n8n Error Trigger | Emails the manager the sanitized failed step and execution reference. |
+| `04-statements.json` | Daily at 06:00 Lagos, plus a five-minute delivery sweep | The daily branch queues the latest completed calendar month/quarter for each owner. The worker claims up to 10 saved jobs, renders or downloads the private PDF, attaches it with Gmail, and records Gmail acceptance. |
+
+1. Apply `20261213061000_statements_payouts.sql`. Import both JSON files and assign **Homerents - Statement error handler** in the owner-statements workflow settings. The exports are inactive and carry no credentials.
+2. Set `HOMERENTS_SUPABASE_URL` and `HOMERENTS_MANAGER_EMAIL`. Attach the same Supabase **Custom Auth** (service role) to **all** HTTP nodes in `04-statements.json`, including **Queue closed periods**. Attach the business mailbox Gmail OAuth2 to the send and alert nodes in both imports. Keep the schedule inactive until a controlled test is complete.
+3. The daily branch starts the latest closed period on the first day after that period and rechecks daily to recover from short outages. It doesn’t automatically backfill multiple missed periods. Use **Statements → Generate statement** to backfill a completed period. Exact duplicates reuse the original; a calendar overlap (e.g. changing an owner’s frequency in a partially reported quarter) is rejected to prevent double-counting. Use manual non-overlapping monthly backfill for uncovered months.
+4. Generate a single statement for a test owner whose email address is an inbox you control, then manually execute the delivery branch rather than running the scheduler against real owners. Verify the PDF, amount, privacy and send time. Re-run to confirm no duplicate, then use one explicit **Resend** to verify it attaches the same stored PDF. If a send outcome is uncertain, reconcile in Gmail before proceeding; it is never automatically retried after send begins.
+5. Recorded payouts do not transfer money. They are accounting entries. A management fee withdrawal is assigned to the quarter whose fee was withdrawn, even if the payment date is later.
+
+Rebuild the importable exports with `npm run invoice:generate && npm run statements:generate`.

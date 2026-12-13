@@ -63,6 +63,13 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 - Admins can filter by owner, property, status, or apartment text and see the matching completed costs without write permissions or access to owner contact details. The database transaction records the closing staff member, cost, date and receipt, and guards against changing the apartment status around an open repair.
 - Apply `20261213060000_repair_costs.sql` in order. If migrating existing repair data, resolve multiple open repairs for the same apartment before applying the unique index. Configure the server-only `SUPABASE_SERVICE_ROLE_KEY` on the test deployment. With a controlled test manager or agent account, report one repair, upload a fake receipt, close it, verify the status restoration, then sign in as admin and owner to check their respective scopes. Unlinked uploads after failed/ambiguous requests stay private; before removing one via Storage, confirm no `repairs.receipt_path` references it. Never delete rows directly from `storage.objects`.
 
+## Finance Stage 5: Statements and payouts
+
+- Managers generate statements for completed Lagos months or quarters and can request a resend once the original was sent. Admins and linked owners can view authorized PDFs. The n8n worker emails one private statement per owner and closed period; frequency is selected per owner.
+- Statements snapshot paid rent excluding fees, the owner’s commission rate, fixed repairs in the period, and the amount owed (including negative amounts). They are not rewritten when rates change or transactions are entered later. Late records after closing need reconciliation. Use non-overlapping manual backfill when changing statement frequency.
+- Managers and admins record existing owner payouts or management fee withdrawals. This does not move money. The withdrawal is assigned to the quarter whose commission was withdrawn, while the payment date records when it actually happened. The quarterly financial RPC uses posted statement commission and carries negative remaining values as a visible over-withdrawal.
+- Apply `20261213061000_statements_payouts.sql` and follow [the n8n statement setup](n8n/README.md#owner-statements-and-payout-reporting) for the new workflow and its manager error handler.
+
 ## Connect a fresh Supabase test project
 
 1. In the Supabase dashboard choose **New project** → use your existing organisation (or create a separate one if you want separate billing/ownership) → name it **homerents-test**. Choose a region appropriate for your operation. Generate and save the database password in your password manager; don't send it in chat or add it to Git. Check the displayed plan and cost before creating it.

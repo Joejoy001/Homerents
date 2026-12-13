@@ -30,7 +30,7 @@ before(async () => {
   grant usage on schema storage to anon,authenticated;
   grant select on storage.objects to anon,authenticated;
  `);
- for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql','20261213055000_paystack.sql','20261213060000_repair_costs.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql','20261213055000_paystack.sql','20261213060000_repair_costs.sql','20261213061000_statements_payouts.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  await db.exec(`
   insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
   insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
@@ -55,9 +55,9 @@ before(async () => {
  `);
 });
 after(async () => { await db.close(); });
-test('all 16 application tables have RLS', async () => {
+test('all 17 application tables have RLS', async () => {
  const {rows} = await db.query("select relname,relrowsecurity from pg_class where relnamespace='public'::regnamespace and relkind='r'");
- assert.equal(rows.length,16); assert.ok(rows.every(row=>row.relrowsecurity));
+ assert.equal(rows.length,17); assert.ok(rows.every(row=>row.relrowsecurity));
 });
 test('anonymous clients cannot read records or call owner RPCs', async () => {
  for (const statement of ['select * from public.properties','select * from public.stays','select * from public.owner_tenant_names()']) await assert.rejects(as('anon',null,statement),denied);
@@ -120,11 +120,11 @@ test('agent can file cash and transfer claims but cannot edit payments directly'
  await assert.rejects(who(agent,`insert into public.payments(stay_id,unit_id,amount,total_charged,method,reference,entered_by) values ('${stayA}','${unitA}',1,1,'cash','manual','${agent}')`),denied);
  assert.deepEqual((await list(agent,'payments')).map(row=>row.method),['cash']);
 });
-test('admins can record a payout, but cannot spoof its recorded_by actor', async () => {
- const insert = id => `insert into public.payouts(owner_id,type,amount,paid_at,method,reference,recorded_by) values ('${orgA}','owner_payout',500,now(),'transfer','temporary','${id}') returning reference`;
- assert.deepEqual(await who(admin,insert(admin)),[{reference:'temporary'}]);
- await assert.rejects(who(admin,insert(manager)),denied);
- await assert.rejects(who(agent,insert(agent)),denied);
+test('admins can record a payout only through the actor-bound RPC', async () => {
+ const direct = `insert into public.payouts(owner_id,type,amount,paid_at,method,reference,recorded_by) values ('${orgA}','owner_payout',500,now(),'transfer','temporary','${manager}')`;
+ await assert.rejects(who(admin,direct),denied);
+ const rpc=`select public.record_business_payout('${orgA}','owner_payout',500,statement_timestamp(),'transfer','DEMO-PAYOUT',null) as id`;
+ assert.equal((await who(admin,rpc)).length,1);await assert.rejects(who(agent,rpc),denied);
 });
 test('self-escalation and owner linkage changes are forbidden', async () => {
  await assert.rejects(who(agent,`update public.profiles set role='manager' where id='${agent}'`),denied);
@@ -424,4 +424,41 @@ test('manager can close a no-cost repair; admins can group by narrow owner label
  await q("select public.finish_unit_repair($1,0,(statement_timestamp() at time zone 'Africa/Lagos')::date,null)",[id]);
  assert.deepEqual(await q('select total_cost,receipt_path,fixed_by from public.repairs where id=$1',[id]),[{total_cost:'0.00',receipt_path:null,fixed_by:manager}]);
  for(const user of [agent,ownerA]){await actor(user);assert.deepEqual(await q('select * from public.repair_owner_labels()'),[]);}
+}));
+
+test('statements use Lagos bounds, rent only, fixed repairs, snapshot rates, idempotency, and negative carry-forward',async()=>paymentTransaction(async(actor,service,root)=>{
+ const generate=(owner,day='2025-10-01',frequency='quarterly')=>q('select public.generate_owner_statement($1,$2,$3) as id',[owner,day,frequency]);
+ const bad=async(fn,code)=>{await db.exec('savepoint statement_guard');await assert.rejects(fn,{code});await db.exec('rollback to savepoint statement_guard');};
+ await root();await q(`insert into public.payments(stay_id,unit_id,amount,paystack_fee,total_charged,method,status,reference,paid_at,confirmed_at) values
+ ($1,$2,1000000,2000,1002000,'paystack','paid','stmt-example','2025-09-30 23:00Z','2025-09-30 23:00Z'),
+ ($1,$2,999,0,999,'cash','paid','stmt-end-excluded','2025-12-31 23:00Z','2025-12-31 23:00Z')`,[stayA,unitA]);
+ await q(`insert into public.repairs(unit_id,description,status,reported_by,reported_at,fixed_at,total_cost) values
+ ($1,'Fake repairs A','fixed',$3,'2025-10-01 08:00Z','2025-12-31 22:59Z',120000),($2,'Fake repairs B','fixed',$3,'2025-10-01 08:00Z','2025-11-01 10:00Z',10000)`,[unitA,unitB,agent]);
+ await actor(admin);await bad(()=>generate(orgA),'42501');
+ await actor(manager);const [a]=await generate(orgA);const [b]=await generate(orgB);assert.deepEqual(await generate(orgA),[a]);
+ await bad(()=>generate(orgA,'2025-11-01','monthly'),'23514');
+ const [example]=await q('select rent_collected,commission_rate,commission_amount,repairs_total,amount_owed from public.statements where id=$1',[a.id]);
+ assert.deepEqual(example,{rent_collected:'1000000.00',commission_rate:'0.090000',commission_amount:'90000.00',repairs_total:'120000.00',amount_owed:'790000.00'});
+ assert.equal((await q('select amount_owed from public.statements where id=$1',[b.id]))[0].amount_owed,'-10000.00');
+ await q('update public.owners set commission_rate=.11 where id=$1',[orgA]);assert.deepEqual(await generate(orgA),[a]);assert.equal((await q('select commission_rate from public.statements where id=$1',[a.id]))[0].commission_rate,'0.090000');
+ await actor(admin);const [p]=await q(`select public.record_business_payout(null,'management_fee',26000,statement_timestamp(),'transfer','fee-stage5','2025-10-01') as id`);
+ assert.deepEqual(await q('select fee_quarter::text,recorded_by from public.payouts where id=$1',[p.id]),[{fee_quarter:'2025-10-01',recorded_by:admin}]);
+ await bad(()=>q(`select public.record_business_payout(null,'management_fee',26000,statement_timestamp(),'transfer','FEE-STAGE5','2025-10-01')`),'23505');
+ await bad(()=>q(`select * from public.manager_quarter_finance('2025-10-01')`),'42501');
+ await actor(manager);assert.deepEqual(await q(`select * from public.manager_quarter_finance('2025-10-01')`),[{rent_collected:'1000000.00',repairs_total:'130000.00',commission_earned:'90000.00',fee_withdrawn:'26000.00',fee_remaining:'64000.00',statement_count:2}]);
+ await actor(ownerA);assert.deepEqual(await q('select id from public.statements where id in ($1,$2)',[a.id,b.id]),[a]);
+ await bad(()=>q('select * from public.claim_statement_jobs()'),'42501');
+ await service();const jobs=await q('select * from public.claim_statement_jobs()');assert.equal(jobs.length,2);assert.equal(jobs.find(j=>j.statement_id===a.id).payload.owner_email,'a@example.com');
+ const job=jobs.find(j=>j.statement_id===a.id);const call=fn=>q(`select public.${fn}($1,$2) as ok`,[job.job_id,job.lease_token]);
+ assert.deepEqual(await call('statement_begin_send'),[{ok:true}]);assert.deepEqual(await call('statement_finish'),[{ok:true}]);
+ await actor(manager);const [{id:resend}]=await q('select public.request_statement_resend($1) as id',[a.id]);await bad(()=>q('select public.request_statement_resend($1)',[a.id]),'23514');
+ await service();const [duplicate]=await q('select * from public.claim_statement_jobs()');assert.equal(duplicate.job_id,resend);assert.equal(duplicate.payload.resend,true);
+ assert.deepEqual(await q('select public.statement_begin_send($1,$2) as ok',[duplicate.job_id,duplicate.lease_token]),[{ok:true}]);
+ await q("select public.statement_fail($1,$2,'uncertain Gmail result')",[duplicate.job_id,duplicate.lease_token]);assert.deepEqual(await q('select * from public.claim_statement_jobs()'),[]);
+}));
+
+test('statement scheduler is repeat-safe for closed Lagos cycles',async()=>paymentTransaction(async(actor,service)=>{
+ await actor(manager);await q("update public.owners set statement_frequency='monthly' where id=$1",[orgB]);
+ await service();const [{result}]=await q('select public.schedule_owner_statements() as result');assert.ok(result.queued+result.failed<=2);
+ const [again]=await q('select public.schedule_owner_statements() as result');assert.equal(again.result.queued,0);
 }));
