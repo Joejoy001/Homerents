@@ -1,0 +1,115 @@
+/* Shared finish for staff, owner and public surfaces. Layout and workflows live with their routes. */
+:root {
+  --surface-input:#fffdfa;
+  --border-input:#cbbeae;
+  --border-soft:#e4d8c9;
+  --surface-raised:#fffaf1;
+  --surface-subtle:#f2e9dc;
+  --action-hover:#4b382b;
+  --success-ink:#31543b;
+  --success-surface:#e7efe4;
+  --warning-ink:#704319;
+  --warning-surface:#f5e8d2;
+  --danger-ink:#832d24;
+  --danger-surface:#fae9e4;
+  --focus-ring:#8a471f;
+}
+
+/* Keep controls readable even in dense registers, and don't shrink long labels. */
+.desk-button,.table-action,.account-popup button,.account-popup a,.mobile-menu nav a {
+  touch-action:manipulation;
+}
+.desk-button {
+  min-height:44px;
+  white-space:normal;
+  text-align:center;
+  line-height:1.3;
+}
+.desk-button svg,.table-action svg {flex:none}
+.desk-button.secondary {background:var(--surface-raised);border-color:var(--border-input)}
+.desk-button.secondary:hover {background:var(--surface-subtle)}
+.desk-button.danger {background:var(--danger-ink);border-color:var(--danger-ink)}
+.desk-button.danger:hover {background:#642018;border-color:#642018}
+.desk-nav a:focus-visible,.desk-button:focus-visible,.table-action:focus-visible,
+.mobile-menu summary:focus-visible,.account-menu summary:focus-visible,.workspace-skip:focus-visible {
+  outline:2px solid var(--focus-ring);
+  outline-offset:3px;
+}
+.workspace-skip {position:absolute;top:8px;left:8px;z-index:5;padding:.65rem .9rem;border-radius:.5rem;background:var(--surface-raised);color:var(--ink);font-weight:650;clip-path:inset(50%);white-space:nowrap}
+.workspace-skip:focus {clip-path:none}
+.desk-header {position:relative}
+.account-menu summary,.mobile-menu summary {background:var(--surface-raised);border-color:var(--border-soft);min-height:44px}
+.account-popup,.mobile-menu nav {background:var(--surface-raised);border-color:var(--border-soft);box-shadow:0 12px 26px #35251a23}
+.mobile-menu nav {max-height:min(70svh,420px);overflow-y:auto;width:min(220px,calc(100vw - 36px))}
+.mobile-menu nav a {min-height:44px;padding:12px 10px}
+.account-popup button,.account-popup a {min-height:44px}
+.initials {background:var(--accent-soft);color:var(--accent)}
+
+/* Editors, filters, payment confirmations, and upload controls use one language. */
+.breadcrumbs {flex-wrap:wrap;color:var(--muted);font-size:.82rem;line-height:1.45}
+.breadcrumbs a {color:var(--accent);font-weight:650;text-underline-offset:.2em}
+.breadcrumbs a svg,.breadcrumbs>svg {flex:none}
+.editor-panel,.detail-panel {background:var(--surface-raised);border-color:var(--border-soft)}
+.editor-panel {padding:clamp(1rem,3vw,1.6rem)}
+.record-form {gap:clamp(.9rem,2.25vw,1.3rem)}
+.record-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:.95rem 1rem}
+.record-fields label,.repair-filters label {min-width:0;font-size:.875rem;font-weight:650;line-height:1.45}
+.record-fields :is(input,select,textarea),.repair-filters :is(input,select),.desk-search {
+  background:var(--surface-input);border-color:var(--border-input);border-radius:9px;color:var(--ink);
+}
+.record-fields :is(input,select,textarea),.repair-filters :is(input,select) {
+  min-height:45px;font-weight:450;padding:.55rem .7rem;font-variant-numeric:tabular-nums;
+}
+.record-fields textarea{width:100%;min-height:105px;margin-top:6px;border-width:1px;resize:vertical}
+.record-fields :is(input,select,textarea):focus-visible,.repair-filters :is(input,select):focus-visible,.file-upload input:focus-visible {
+  outline:2px solid var(--focus-ring);outline-offset:2px;box-shadow:none;border-color:var(--focus-ring);
+}
+.record-fields small,.repair-filters small,.import-instructions p {font-size:.8rem;line-height:1.45;color:var(--muted)}
+.file-upload {background:var(--surface-input);border-color:var(--border-input);color:var(--ink)}
+.file-upload input::file-selector-button,.record-fields input::file-selector-button {font:inherit;font-weight:650;background:var(--surface-subtle);color:var(--ink);border:1px solid var(--border-soft);border-radius:7px;padding:.38rem .55rem;margin-inline-end:.5rem;cursor:pointer}
+.file-upload>span {font-size:.85rem}
+.record-form .records-actions {margin-top:.15rem;padding-top:.9rem;border-top:1px solid var(--border-soft)}
+.payment-total {background:var(--accent-soft);border-color:var(--border-soft)}
+.payment-total small,.payment-confirm p {font-size:.8rem;color:var(--muted)}
+.payment-confirm {padding:.65rem;margin-top:.35rem;background:var(--surface-subtle);border:1px solid var(--border-soft);border-radius:9px}
+.payment-confirm :is(div,p) {max-width:100%;flex-wrap:wrap}
+.payment-control,.payment-confirm .desk-button {min-height:38px}
+.checkout-link a {overflow-wrap:anywhere}
+.form-alert,.form-status {border:1px solid transparent;border-radius:9px;padding:.7rem .85rem;font-size:.875rem;line-height:1.5;overflow-wrap:anywhere}
+.form-alert {background:var(--danger-surface);color:var(--danger-ink);border-color:#e9c5bb}
+.form-status {background:var(--success-surface);color:var(--success-ink);border-color:#ccdcca}
+
+/* Registers and owner/statements views share labels and status colours. */
+.record-table :is(th,td) {padding-block:.7rem}
+.record-table td small {line-height:1.4}
+.record-table tbody tr:hover {background:#fcf5e9}
+.register-filters a {border-color:var(--border-soft);min-height:36px;font-size:.78rem;font-weight:650}
+.register-filters a.chosen,.register-filters a:hover {background:var(--action);border-color:var(--action);color:var(--white)}
+.status-label,.deadline-chip {max-width:100%;font-size:.74rem;line-height:1.35;text-align:left}
+.status-available,.status-active,.status-paid,.status-fixed {background:var(--success-surface);color:var(--success-ink)}
+.status-pending,.status-reported,.status-upcoming,.status-under_renovation,.deadline-chip.deadline-now {background:var(--warning-surface);color:var(--warning-ink)}
+.status-failed,.status-under_fixing,.deadline-chip.deadline-expired,.deadline-chip.past {background:var(--danger-surface);color:var(--danger-ink)}
+.owner-property-panel {border-color:var(--border-soft)}
+.owner-property-panel>header {align-items:baseline}
+.detail-panel>p,.register-heading p {color:var(--muted);line-height:1.55}
+.settings-fields {margin-top:1rem}
+
+/* Public return and error screens inherit the same fonts and palette, without workspace links for tenants. */
+.notice-page {min-height:100svh;background:var(--frame);padding:clamp(1rem,5vw,3rem);display:grid;place-items:center}
+.notice-panel {width:min(100%,540px);padding:clamp(1.3rem,5vw,2.6rem);border:1px solid var(--border-soft);border-radius:16px;background:var(--surface-raised);box-shadow:0 14px 38px #39271916}
+.notice-icon {display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);width:44px;height:44px;border-radius:11px;margin:0 0 1.1rem}
+.notice-panel h1 {font-size:clamp(2rem,6vw,2.9rem);margin:.55rem 0 .65rem}
+.notice-panel p {color:var(--muted);font-size:.95rem;line-height:1.65;max-width:48ch}
+.notice-panel .desk-button {margin-top:1.1rem}
+
+@media(max-width:680px) {
+  .mobile-menu summary {width:44px;height:44px}
+  .record-fields {grid-template-columns:1fr}
+  .record-fields :is(input,select,textarea),.repair-filters :is(input,select),.desk-search input {font-size:16px}
+  .record-form .records-actions {justify-content:flex-start}
+  .register-filters a,.table-action,.payment-control,.payment-confirm .desk-button {min-height:44px}
+  .record-table td {padding-block:0}
+  .record-table td small {display:block;margin-left:0}
+  .status-label,.deadline-chip {white-space:normal}
+  .detail-links li>div>.status-label {max-width:45%}
+}
