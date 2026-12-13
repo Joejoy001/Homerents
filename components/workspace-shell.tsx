@@ -3,11 +3,12 @@ import { Building2, ChevronDown, CircleHelp, Layers3, LogOut } from 'lucide-reac
 import { MobileWorkspaceMenu } from './mobile-workspace-menu';
 import { Brand } from './brand';
 import { signOut } from '@/lib/auth-actions';
+import { recordPath } from '@/lib/workspace-links';
 import { display,type Role } from '@/lib/records-model';
 export function WorkspaceShell({ children,role,name,active,demo=false }:{children:React.ReactNode;role:Role;name:string;active:string;demo?:boolean}){
- const nav=[...(role==='owner'?[['owner-portal','Overview']]:[]),['properties','Properties'],...(!demo?[['repairs','Repairs']]:[]),...(role!=='owner'?[['due','Due soon']]:[]),...(role==='manager'?[['owners','Owners'],['finances','Finances']]:[]),...(!demo&&role!=='agent'?[['statements','Statements'],['payouts','Payouts']]:[]),...(role!=='owner'?[['occupants','Occupants'],['stays','Stays'],...(!demo?[['payments','Payments']]:[])]:[])];
+ const nav=[...(role==='owner'?[['owner-portal','Overview']]:[]),['properties','Properties'],...(!demo?[['repairs','Repairs']]:[]),...(role!=='owner'?[['due','Due soon']]:[]),...(role==='manager'?[['owners','Owners'],['finances','Finances']]:[]),...(!demo&&role!=='agent'?[['statements','Statements'],['payouts','Payouts']]:[]),...(role!=='owner'?[['occupants','Tenants'],['stays','Stays'],...(!demo?[['payments','Payments']]:[])]:[])];
  const base=demo?'/records-preview':'/workspace';
- const links=nav.map(([key,label])=>({key,label,href:demo?`${base}?section=${key}`:`${base}/${key}`}));
+ const links=nav.map(([key,label])=>({key,label,href:demo?`${base}?section=${key}`:key==='occupants'?recordPath('occupants'):`${base}/${key}`}));
  return <div className="desk-bg"><div className="desk"><header className="desk-header"><a className="workspace-skip" href="#workspace-main">Skip to main content</a>
   <div className="desk-brand"><MobileWorkspaceMenu links={links} active={active}/><Brand/></div>
   <nav className="desk-nav" aria-label="Workspace">{links.map(({key,label,href})=><Link key={key} aria-current={active===key?'page':undefined} href={href}>{label}</Link>)}</nav>

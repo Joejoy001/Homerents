@@ -5,13 +5,14 @@ import { z } from 'zod';
 import { requireWorkspace,readRecords } from '@/lib/records';
 import { canEdit,cycles,display,dwellingTypes,labels,sections,statuses,typeOptions } from '@/lib/records-model';
 import { WorkspaceShell } from '@/components/workspace-shell';
+import { propertyLink,recordPath,tenantCreateLink,tenantStayLink } from '@/lib/workspace-links';
 import { RecordForm,type Field } from '@/components/record-forms';
 function options(values:readonly string[]){return values.map(value=>({value,label:display(value)}));}
 const dateTime=(value:string)=>new Date(Date.parse(value)+3600000).toISOString().slice(0,16);
 export const metadata={title:'Edit records'};
-export default async function Edit({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<{id?:string;property?:string}>}){
+export default async function Edit({params,searchParams}:{params:Promise<{section:string}>;searchParams:Promise<{id?:string;property?:string;unit?:string;tenant?:string;tenantSaved?:string}>}){
  const [{section:key},query,ctx]=await Promise.all([params,searchParams,requireWorkspace()]);
- const section=sections.find(s=>s===key);
+ const section=sections.find(s=>s===(key==='tenants'?'occupants':key));
  const id=query.id??'';
  if(!section||(id&&!z.uuid().safeParse(id).success)||!canEdit(ctx.profile.role,section,Boolean(id)))notFound();
  const data=await readRecords(ctx);
@@ -20,6 +21,12 @@ export default async function Edit({params,searchParams}:{params:Promise<{sectio
  const propertyOptions=data.properties.map(row=>({value:row.id,label:row.name}));
  const occupantOptions=data.occupants.map(row=>({value:row.id,label:row.full_name}));
  const units=data.units.map(row=>({value:row.id,label:`${data.properties.find(p=>p.id===row.property_id)?.name??'Unit'} · ${row.unit_label}`}));
+ const linkingUnit=(section==='stays'||(section==='occupants'&&!id))&&query.unit?data.units.find(unit=>unit.id===query.unit):undefined;
+ const linkingProperty=linkingUnit&&data.properties.find(property=>property.id===linkingUnit.property_id);
+ if(query.unit&&(section==='stays'||(section==='occupants'&&!id))&&(!linkingUnit||!linkingProperty))notFound();
+ const tenantSelected=section==='stays'&&!id&&query.tenant?data.occupants.find(tenant=>tenant.id===query.tenant):undefined;
+ if(section==='stays'&&!id&&query.tenant&&!tenantSelected)notFound();
+ const fromProperty=!!linkingProperty&&!!linkingUnit;
  let fields:Field[]=[];let activeStay=false;let note='';
  if(section==='owners'){
   const row=data.owners.find(x=>x.id===id);
@@ -37,12 +44,24 @@ export default async function Edit({params,searchParams}:{params:Promise<{sectio
  }
  if(section==='occupants'){
   const row=data.occupants.find(x=>x.id===id);
+  if(fromProperty)note='Save this tenant’s contact details first. You’ll return to the stay with this tenant selected.';
   fields=[{name:'full_name',label:'Full name',value:row?.full_name,maxLength:140},{name:'email',label:'Email',type:'email',value:row?.email,maxLength:254},{name:'phone',label:'Phone',type:'tel',value:row?.phone,maxLength:25}];
  }
  if(section==='stays'){
-  const row=data.stays.find(x=>x.id===id);if(row?.status==='ended')notFound();activeStay=row?.status==='active';
-  fields=[...(!row?[{name:'unit_id',label:'Unit',options:units}]:[]),{name:'occupant_id',label:'Occupant',options:occupantOptions,value:row?.occupant_id},{name:'status',label:'Stay status',options:options(['upcoming','active']),value:row?.status??'upcoming'},{name:'start_at',label:'Start time (WAT)',type:'datetime-local',value:row?dateTime(row.start_at):undefined},{name:'expires_at',label:'Expiry day',type:'date',value:row?dateTime(row.expires_at).slice(0,10):undefined,hint:'The deadline is always 12:00 noon Africa/Lagos on this day.'}];
-  if(!units.length||!occupantOptions.length)note='Add a unit and an occupant before creating a stay.';
+  const row=data.stays.find(x=>x.id===id);if(row?.status==='ended'||(row&&linkingUnit&&row.unit_id!==linkingUnit.id))notFound();activeStay=row?.status==='active';
+  fields=[...(!row?[{name:'unit_id',label:'Unit',options:linkingUnit?units.filter(u=>u.value===linkingUnit.id):units,value:linkingUnit?.id}]:[]),{name:'occupant_id',label:'Tenant',options:occupantOptions,value:row?.occupant_id??tenantSelected?.id},{name:'status',label:'Stay status',options:options(['upcoming','active']),value:row?.status??(linkingUnit&&!data.stays.some(stay=>stay.unit_id===linkingUnit.id&&stay.status==='active')?'active':'upcoming')},{name:'start_at',label:'Start time (WAT)',type:'datetime-local',value:row?dateTime(row.start_at):undefined},{name:'expires_at',label:'Expiry day',type:'date',value:row?dateTime(row.expires_at).slice(0,10):undefined,hint:'The deadline is always 12:00 noon Africa/Lagos on this day.'}];
+  if(fromProperty)note=`${linkingProperty.name} · ${linkingUnit.unit_label}. An active stay shows the tenant on the unit; an upcoming stay is recorded for later.`;
+  else if(!units.length||!occupantOptions.length)note='Add a unit and a tenant before creating a stay.';
+  else if(!row)note='Choose a property’s unit and a tenant to link them through a stay.';
  }
- return <WorkspaceShell role={ctx.profile.role} name={ctx.profile.full_name} active={section==='units'?'properties':section}><div className="breadcrumbs"><Link href={`/workspace/${section}`}>{display(section)}</Link><ChevronRight size={14}/>{id?'Edit':'Add'}</div><div className="records-title-row"><div><span className="records-eyebrow"><i/> WORKSPACE RECORDS</span><h1>{id?'Edit':'Add'} {labels[section].toLowerCase()}</h1><p>{note||'Enter the record details below. Fields marked * are required.'}</p></div></div><section className="register editor-panel"><RecordForm fields={fields} section={section} id={id} canEnd={activeStay}/></section></WorkspaceShell>;
+ const indexLabel=section==='occupants'?'Tenants':display(section);
+ const title=section==='stays'&&fromProperty?(id?'Manage stay':'Assign tenant'):`${id?'Edit':'Add'} ${labels[section].toLowerCase()}`;
+ const back=fromProperty?(section==='occupants'?tenantStayLink(linkingUnit.id):propertyLink(linkingProperty.id)):recordPath(section);
+ const active=fromProperty?'properties':section==='units'?'properties':section;
+ return <WorkspaceShell role={ctx.profile.role} name={ctx.profile.full_name} active={active}>
+  <div className="breadcrumbs"><Link href={back}>{fromProperty?(section==='occupants'?'Assign tenant':'Properties'):indexLabel}</Link><ChevronRight size={14}/>{title}</div>
+  <div className="records-title-row"><div><span className="records-eyebrow"><i/> WORKSPACE RECORDS</span><h1>{title}</h1><p>{note||'Enter the record details below. Fields marked * are required.'}</p></div>{section==='stays'&&fromProperty&&!id&&<Link className="desk-button secondary" href={tenantCreateLink(linkingUnit.id)}>Add a new tenant</Link>}</div>
+  {section==='stays'&&query.tenantSaved==='1'&&tenantSelected&&<p className="form-status" role="status">Tenant saved. Complete and save the stay to link them to the unit.</p>}
+  <section className="register editor-panel"><RecordForm fields={fields} section={section} id={id} canEnd={activeStay} returnUnit={linkingUnit?.id} cancelHref={back} submitLabel={section==='stays'?'Save stay':section==='occupants'?'Save tenant':undefined}/></section>
+ </WorkspaceShell>;
 }

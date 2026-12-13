@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { readProfile } from './records';
 import { canEdit, cycles, dwellingTypes, sections, statuses, typeOptions } from './records-model';
+import { propertyLink,recordPath,tenantStayLink } from './workspace-links';
 import { parseUnitImport } from './csv-import.mjs';
 export type FormState={error?:string;success?:string};
 const text=(max:number)=>z.string().trim().min(1).max(max).refine(v=>!/[\u0000-\u001f\u007f]/u.test(v));
@@ -36,8 +37,11 @@ export async function saveRecord(_:FormState,form:FormData):Promise<FormState> {
  if(!canEdit(profile.role,section,!!id))return {error:'You don’t have permission to edit this record.'};
  const values=Object.fromEntries(form);
  const parsed=(profile.role==='agent'&&section==='units'?available:schemas[section]).safeParse(values);
- if(!parsed.success)return {error:`Check the ${String(parsed.error.issues[0]?.path[0]??'record').replaceAll('_',' ')} field and try again.`};
+ if(!parsed.success)return {error:`Check the ${String(parsed.error.issues[0]?.path[0]??'record').replace('occupant_id','tenant').replaceAll('_',' ')} field and try again.`};
  const payload:Record<string,unknown>={...parsed.data};
+ const unitContext=z.uuid().safeParse(values.returnUnit);
+ const contextual=unitContext.success&&(section==='stays'||(section==='occupants'&&!id));
+ if(contextual&&section==='stays'&&!id&&payload.unit_id!==unitContext.data)return{error:'The unit has changed. Open Assign tenant again from Properties.'};
  const parent=section==='properties'?'owner_id':section==='units'?'property_id':section==='stays'?'unit_id':null;
  if(parent){if(id)delete payload[parent];else if(!payload[parent])return {error:'Select the linked record.'};}
  if(section==='stays'){
@@ -46,10 +50,18 @@ export async function saveRecord(_:FormState,form:FormData):Promise<FormState> {
   payload.start_at=new Date(start).toISOString();payload.expires_at=new Date(end).toISOString();
  }
  const op=id?client.from(section).update(payload).eq('id',id):client.from(section).insert(payload);
- const {data,error}=await op.select('id').maybeSingle();
+ const {data,error}=await op.select(section==='stays'?'id,unit_id':'id').maybeSingle<{id:string;unit_id?:string}>();
  if(error||!data)return {error:message(error?.code)};
  revalidatePath('/workspace','layout');
- redirect(section==='units'?'/workspace/units?saved=1':`/workspace/${section}?saved=1`);
+ if(contextual&&section==='occupants'){
+  redirect(`${tenantStayLink(unitContext.data,data.id)}&tenantSaved=1`);
+ }
+ if(contextual&&section==='stays'&&data.unit_id===unitContext.data){
+  const unit=await client.from('units').select('property_id').eq('id',data.unit_id).maybeSingle();
+  if(unit.data?.property_id)redirect(`${recordPath('properties')}?${new URLSearchParams({property:unit.data.property_id,linked:'1'})}#unit-register`);
+ }
+ if(section==='units'&&!id&&typeof payload.property_id==='string')redirect(propertyLink(payload.property_id));
+ redirect(`${recordPath(section)}?saved=1`);
 }
 export async function endStay(_:FormState,form:FormData):Promise<FormState> {
  const current=await readProfile();const id=z.uuid().safeParse(form.get('id'));

@@ -113,3 +113,9 @@
   .status-label,.deadline-chip {white-space:normal}
   .detail-links li>div>.status-label {max-width:45%}
 }
+
+.unit-actions{display:flex;align-items:center;gap:.2rem .45rem;flex-wrap:wrap}
+.unit-actions .repair-report-link{margin-left:0}
+.unit-actions .table-action:first-child{font-weight:730;text-decoration:underline;text-underline-offset:.17em}
+@media(max-width:680px){.unit-actions{align-items:start;flex-direction:column;gap:0}}
+.tenant-unit-links{display:grid;gap:.25rem}
