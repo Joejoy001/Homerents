@@ -12,7 +12,7 @@ export async function readProfile() {
  return {client, profile:data as {id:string;role:Role;full_name:string}};
 }
 export async function requireWorkspace(){const current=await readProfile();if(!current)redirect('/');return current;}
-async function fetchPages<T>(read:(from:number,to:number)=>PromiseLike<{data:unknown[]|null;error:unknown}>):Promise<T[]> {
+export async function fetchPages<T>(read:(from:number,to:number)=>PromiseLike<{data:unknown[]|null;error:unknown}>):Promise<T[]> {
  const collected:T[]=[]; const batch=400;
  for(let offset=0;;offset+=batch){
   const {data,error}=await read(offset,offset+batch-1);

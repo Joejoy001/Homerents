@@ -30,7 +30,7 @@ before(async () => {
   grant usage on schema storage to anon,authenticated;
   grant select on storage.objects to anon,authenticated;
  `);
- for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql','20261213055000_paystack.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql','20261213055000_paystack.sql','20261213060000_repair_costs.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  await db.exec(`
   insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
   insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
@@ -45,7 +45,7 @@ before(async () => {
   insert into payments(stay_id,unit_id,method,status,amount,total_charged,reference,paid_at,confirmed_at) values
     ('${stayA}','${unitA}','cash','paid',10000,10000,'paid-a',now(),now()),('${stayB}','${unitB}','paystack','paid',20000,20000,'paid-b',now(),now());
   insert into payments(stay_id,unit_id,method,amount,total_charged,reference) values ('${stayA}','${unitA}','transfer',10000,10000,'pending-a');
-  insert into repairs(unit_id,reported_by,description) values ('${unitA}','${agent}','Fix A'),('${unitB}','${agent}','Fix B');
+  insert into repairs(unit_id,reported_by,description,status,fixed_at,total_cost) values ('${unitA}','${agent}','Fix A','fixed',now(),2500),('${unitB}','${agent}','Fix B','fixed',now(),4500);
   insert into payouts(owner_id,type,amount,paid_at,method,reference,recorded_by) values
     ('${orgA}','owner_payout',1000,now(),'transfer','payout-a','${admin}'),('${orgB}','owner_payout',1000,now(),'transfer','payout-b','${admin}'),(null,'management_fee',1000,now(),'transfer','payout-fee','${admin}');
   insert into statements(owner_id,period_start,period_end,rent_collected,commission_rate,commission_amount,repairs_total,amount_owed) values
@@ -386,4 +386,42 @@ test('a verified charge on a changed stay is held for reconciliation, not credit
  await root();await q("update public.stays set expires_at='2027-01-15 11:00Z' where id=$1",[stayA]);
  await service();await db.exec('savepoint reconcile');await assert.rejects(q('select public.confirm_verified_paystack($1,$2,$3,$4,$5,$6)',[r.reference,r.payment_id,r.total_kobo,'NGN','test',new Date().toISOString()]),/Stay changed/);await db.exec('rollback to savepoint reconcile');
  await root();assert.deepEqual(await q('select status,invoice_number from public.payments where id=$1',[r.payment_id]),[{status:'pending',invoice_number:null}]);
+}));
+
+test('agent reports and closes a repair with actor-bound private receipt and restores rented status',async()=>paymentTransaction(async(actor,_service,root)=>{
+ const report=(unit,description)=>q('select public.report_unit_repair($1,$2) as id',[unit,description]);
+ const rejected=async(fn,code)=>{await db.exec('savepoint repair_action');await assert.rejects(fn,{code});await db.exec('rollback to savepoint repair_action');};
+ await actor(manager);await q("update public.units set status='rented' where id=$1",[unitA]);
+ await actor(agent);const [{id}]=await report(unitA,'Replace the kitchen tap');
+ assert.deepEqual(await q('select status,previous_status from public.units where id=$1',[unitA]),[{status:'under_fixing',previous_status:'rented'}]);
+ assert.deepEqual(await q('select status,reported_by,total_cost from public.repairs where id=$1',[id]),[{status:'reported',reported_by:agent,total_cost:null}]);
+ await rejected(()=>report(unitA,'Duplicate repair'),'23514');
+ await rejected(()=>q("update public.units set status='available' where id=$1",[unitA]),'23514');
+ const day=(await q("select (statement_timestamp() at time zone 'Africa/Lagos')::date::text as day"))[0].day;
+ const path=`repairs/${id}/${agent}/${uuid(1001)}.png`,foreign=`repairs/${id}/${manager}/${uuid(1002)}.png`,fabricated=`repairs/${id}/${agent}/${uuid(1003)}.png`;
+ const close=(cost,date,receipt)=>q('select public.finish_unit_repair($1,$2,$3,$4) as id',[id,cost,date,receipt]);
+ await rejected(()=>close('14500.50',day,null),'23514');
+ await rejected(()=>close('14500.50',day,fabricated),'23514');
+ await rejected(()=>q('insert into storage.objects(id,bucket_id,name) values(gen_random_uuid(),$1,$2)',['receipts',path]),'42501');
+ await root();await q('insert into storage.objects(id,bucket_id,name) values(gen_random_uuid(),$1,$2),(gen_random_uuid(),$1,$3)',['receipts',path,foreign]);
+ await actor(admin);await rejected(()=>close('14500.50',day,path),'42501');
+ await actor(agent);await rejected(()=>close('14500.50',day,foreign),'23514');await rejected(()=>close('14500.50','2000-01-01',path),'23514');
+ assert.deepEqual(await close('14500.50',day,path),[{id}]);
+ await rejected(()=>close('14500.50',day,path),'23514');
+ assert.deepEqual(await q('select status,fixed_by,total_cost,receipt_path from public.repairs where id=$1',[id]),[{status:'fixed',fixed_by:agent,total_cost:'14500.50',receipt_path:path}]);
+ assert.deepEqual(await q('select status,previous_status from public.units where id=$1',[unitA]),[{status:'rented',previous_status:null}]);
+ await root();assert.deepEqual(await q("select actor_id,action from public.audit_events where entity_id=$1 order by created_at,action",[id]),[{actor_id:agent,action:'INSERT'},{actor_id:agent,action:'UPDATE'}]);
+ await actor(ownerA);const own=(await q('select * from public.owner_repairs()')).find(r=>r.id===id);assert.equal(own.total_cost,'14500.50');assert.ok(!('receipt_path' in own));
+ assert.deepEqual(await q('select receipt_path from public.repairs where id=$1',[id]),[]);
+ await actor(ownerB);assert.equal((await q('select * from public.owner_repairs()')).some(r=>r.id===id),false);
+}));
+
+test('manager can close a no-cost repair; admins can group by narrow owner labels without writes',async()=>paymentTransaction(async(actor)=>{
+ await actor(admin);assert.deepEqual(await q('select * from public.repair_owner_labels() order by owner_id'),[{owner_id:orgA,owner_name:'Owner Alpha'},{owner_id:orgB,owner_name:'Owner Beta'}]);
+ assert.deepEqual(await q('select * from public.owners'),[]);assert.equal((await q('select * from public.repairs')).length,2);
+ await db.exec('savepoint admin_report');await assert.rejects(q("select public.report_unit_repair($1,'Check lock')",[unitB]),denied);await db.exec('rollback to savepoint admin_report');
+ await actor(manager);const [{id}]=await q("select public.report_unit_repair($1,'Check lock') as id",[unitB]);
+ await q("select public.finish_unit_repair($1,0,(statement_timestamp() at time zone 'Africa/Lagos')::date,null)",[id]);
+ assert.deepEqual(await q('select total_cost,receipt_path,fixed_by from public.repairs where id=$1',[id]),[{total_cost:'0.00',receipt_path:null,fixed_by:manager}]);
+ for(const user of [agent,ownerA]){await actor(user);assert.deepEqual(await q('select * from public.repair_owner_labels()'),[]);}
 }));

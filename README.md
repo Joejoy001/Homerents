@@ -56,6 +56,13 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 - The n8n webhook verifies the raw signature through a protected Next.js helper, then calls the Paystack Verify API and uses a service-only database transaction to match the saved charge, extend the stay, and queue the invoice. If a Stay changed after issuing a link, the charge requires manual reconciliation instead of blindly extending another term. The callback screen never marks a payment as paid.
 - Apply `20261213055000_paystack.sql` after the preceding migrations. Test with an isolated Supabase database, workflow pair, Paystack test key and inbox before you configure live. Never run these tests against real tenant records.
 
+## Finance Stage 4: Repair costs and private receipts
+
+- Managers and agents can report a repair from **Repairs → Report repair** or the apartment register. One open repair is tracked per apartment: group work under that repair until it is finished. Reporting saves the previous apartment status and sets **Under fixing**. Closing restores the saved status. A unit manually marked under fixing without a tracked repair needs the correct starting status set before a new repair can be reported; legacy repairs without a saved status do not guess a replacement.
+- Under **Repairs → Add cost & close**, enter the full cost and Lagos fixed date. Attach a JPG, PNG, or WebP photo (up to 3 MB) for a paid repair. No photo is required for a zero-cost job. The upload is private, and an authorized staff member can download it using a 60-second signed URL. No owner can read the original receipt or the upload path; their repair view shows only their own costs and work history.
+- Admins can filter by owner, property, status, or apartment text and see the matching completed costs without write permissions or access to owner contact details. The database transaction records the closing staff member, cost, date and receipt, and guards against changing the apartment status around an open repair.
+- Apply `20261213060000_repair_costs.sql` in order. If migrating existing repair data, resolve multiple open repairs for the same apartment before applying the unique index. Configure the server-only `SUPABASE_SERVICE_ROLE_KEY` on the test deployment. With a controlled test manager or agent account, report one repair, upload a fake receipt, close it, verify the status restoration, then sign in as admin and owner to check their respective scopes. Unlinked uploads after failed/ambiguous requests stay private; before removing one via Storage, confirm no `repairs.receipt_path` references it. Never delete rows directly from `storage.objects`.
+
 ## Connect a fresh Supabase test project
 
 1. In the Supabase dashboard choose **New project** → use your existing organisation (or create a separate one if you want separate billing/ownership) → name it **homerents-test**. Choose a region appropriate for your operation. Generate and save the database password in your password manager; don't send it in chat or add it to Git. Check the displayed plan and cost before creating it.
@@ -82,7 +89,7 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase publishable key; the user session is constrained by database RLS | Yes |
 | `APP_ORIGIN` | Trusted canonical origin used to construct Auth recovery links | Not a secret; read server-side |
 | `HOMERENTS_DEMO_PREVIEW` | Optional `1` to enable the fictional preview locally; ignored on Vercel | No secrets; server-side |
-| `SUPABASE_SERVICE_ROLE_KEY` | Optional for staff invoice download signing | **No — privileged server secret only** |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only for staff invoice download signing and repair receipt upload/signing | **No — privileged server secret only** |
 | `N8N_HOMERENTS_LINK_URL` | Production URL of the **staff link** n8n webhook in the corresponding test/live environment | Server-only |
 | `N8N_HOMERENTS_LINK_TOKEN` | Random 32+ character token matching n8n staff webhook Header Auth | **No — secret** |
 | `PAYSTACK_SIGNATURE_BRIDGE_TOKEN` | Separate random 32+ character token for n8n’s signature-helper request | **No — secret** |
@@ -90,7 +97,7 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 | `PAYSTACK_LEGACY_SECRET_KEY` | Optional mode-specific `sk_…` key for legacy `x-paystack-signature` | **No — secret** |
 | `VERCEL_URL` | Vercel-supplied fallback for `APP_ORIGIN`, https assumed | Not a secret |
 
-Normal app sign-in and payment entry do not need a service-role key. For signing invoice downloads and running invoice jobs, keep privileged credentials only on the server or in n8n credentials, never in `NEXT_PUBLIC_*`, Git or exports.
+Normal app sign-in and payment entry do not need a service-role key. For private receipt uploads, signing downloads, and running invoice jobs, keep privileged credentials only on the server or in n8n credentials, never in `NEXT_PUBLIC_*`, Git or exports.
 
 ## Upload and deploy a preview
 

@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowDownToLine, ArrowUpRight, Building2, CalendarClock, ChevronRight, DoorOpen, House, MapPin, Pencil, Plus, Search, UsersRound } from 'lucide-react';
+import { ArrowDownToLine, ArrowUpRight, Building2, CalendarClock, ChevronRight, DoorOpen, House, MapPin, Pencil, Plus, Search, UsersRound, Wrench } from 'lucide-react';
 import { activeDeadlines, display,lagosDate,money,canEdit,statuses,unitSpec,type Records,type Role,type Section } from '@/lib/records-model';
 import { Deadline } from './payment-deadline';
 import { personLink } from '@/lib/workspace-links';
@@ -50,7 +50,7 @@ export function Portfolio({records,role,demo=false,query='',current='',filter=''
  {visible.length?<div className="table-cover"><table className="record-table"><thead><tr><th>Unit</th><th>Occupant</th><th>Billing cycle</th><th>Rent per cycle</th><th>Apartment status</th>{role!=='owner'&&<th>Payment deadline</th>}{!demo&&canEdit(role,'units',true)&&<th><span className="sr-only">Actions</span></th>}</tr></thead><tbody>{visible.map(unit=><tr key={unit.id}>
  <td data-label="Unit"><b>{unit.unit_label}</b><small>{[unitSpec(unit),display(unit.unit_type)].filter(Boolean).join(' · ')}</small></td><td data-label="Occupant">{role!=='owner'&&tenants.get(unit.id)?.name?<Link className="record-link" href={personLink('occupants',tenants.get(unit.id)!.id,demo)}>{tenant(unit.id)}</Link>:tenant(unit.id)||'—'}</td><td data-label="Billing cycle">{display(unit.billing_cycle)}</td><td data-label="Rent per cycle" className="amount-cell">{money(unit.amount)}</td><td data-label="Apartment status"><Status status={unit.status}/>{unit.available_from&&<small>From {lagosDate(unit.available_from)}</small>}</td>
  {role!=='owner'&&<td data-label="Payment deadline"><Deadline at={deadlines.get(unit.id)} now={now}/></td>}
- {!demo&&canEdit(role,'units',true)&&<td data-label="Actions"><Link className="table-action" href={qp('/workspace/units/edit',{id:unit.id})} aria-label={`Edit unit ${unit.unit_label}`}><Pencil size={14}/><span>Edit</span></Link></td>}</tr>)}</tbody></table></div>:<Empty title="No units match" body="Change the status filter or add a unit to this property."/>}
+ {!demo&&canEdit(role,'units',true)&&<td data-label="Actions"><Link className="table-action" href={qp('/workspace/units/edit',{id:unit.id})} aria-label={`Edit unit ${unit.unit_label}`}><Pencil size={14}/><span>Edit</span></Link>{unit.status!=='under_fixing'&&<Link className="table-action repair-report-link" href={qp('/workspace/repairs/new',{unit:unit.id})} aria-label={`Report repair for ${unit.unit_label}`}><Wrench size={14}/><span>Report repair</span></Link>}</td>}</tr>)}</tbody></table></div>:<Empty title="No units match" body="Change the status filter or add a unit to this property."/>}
  </section>}
  </>;
 }
