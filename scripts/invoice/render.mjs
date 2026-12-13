@@ -29,11 +29,6 @@ export function renderInvoice(p) {
  for(let i=0;i<objects.length;i++){offsets.push(offset);const object=Buffer.concat([Buffer.from(`${i+1} 0 obj\n`),objects[i],Buffer.from('\nendobj\n')]);pieces.push(object);offset+=object.length;}
  pieces.push(Buffer.from(`xref\n0 7\n0000000000 65535 f \n${offsets.map(x=>`${String(x).padStart(10,'0')} 00000 n \n`).join('')}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${offset}\n%%EOF\n`));return Buffer.concat(pieces);
 }
-export function invoiceEmail({from,to,number,pdf}) {
- const safe=value=>typeof value==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(value)&&value.length<=254;
- if(!safe(from)||!safe(to)||!/^INV-\d{6,}$/.test(number))throw Error('The invoice sender, recipient or number is invalid.');
- const boundary=`homerents_attachment_${number}`;
- const attachment=pdf.toString('base64').match(/.{1,76}/g).join('\r\n');
- const raw=[`From: ${from}`,`To: ${to}`,`Subject: Homerents invoice ${number}`,'MIME-Version: 1.0',`Content-Type: multipart/mixed; boundary="${boundary}"`,'',`--${boundary}`,'Content-Type: text/plain; charset=UTF-8','Content-Transfer-Encoding: 7bit','',`Thank you for your payment. Your invoice ${number} is attached.`,'',`--${boundary}`,'Content-Type: application/pdf','Content-Transfer-Encoding: base64',`Content-Disposition: attachment; filename="${number}.pdf"`,'',attachment,`--${boundary}--`,''].join('\r\n');
- return Buffer.from(raw,'utf8').toString('base64url');
+export function validEmail(value) {
+ return typeof value==='string'&&/^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(value)&&value.length<=254;
 }

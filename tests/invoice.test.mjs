@@ -1,17 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {renderInvoice,invoiceEmail} from '../scripts/invoice/render.mjs';
+import {renderInvoice,validEmail} from '../scripts/invoice/render.mjs';
 const fixture={invoice_number:'INV-000001',tenant_name:'Ayọ̀ดé (Demo)',tenant_email:'tenant@example.com',property:'Aster',unit:'A-01',period_start:'2026-12-01T11:00:00Z',period_end:'2027-01-01T11:00:00Z',rent:250000,paystack_fee:1500,total:251500,method:'paystack',paid_at:'2026-12-01T11:00:00Z',reference:'EXAMPLE123',business:{business_name:'Homerents',business_address:'Ibadan',business_email:'rent@example.com'}};
 test('invoice is an actual PDF with rent, fee, totals, WAT dates and a valid xref',()=>{
  const pdf=renderInvoice(fixture);const binary=pdf.toString('latin1');assert.ok(binary.startsWith('%PDF-1.4'));assert.match(binary,/INV-000001/);assert.match(binary,/NGN 251,500\.00/);assert.match(binary,/1 Dec 2026/);assert.match(binary,/Paystack fee/);assert.ok(!renderInvoice({...fixture,paystack_fee:0}).toString().includes('Paystack fee'));
  const xref=Number(/startxref\n(\d+)/.exec(binary)[1]);assert.equal(binary.slice(xref,xref+4),'xref');
  const matching=binary.slice(xref).match(/\d{10} 00000 n/g);for(const [i,line] of matching.entries())assert.ok(binary.slice(Number(line.slice(0,10))).startsWith(`${i+1} 0 obj`));
 });
-test('Gmail raw message contains the PDF attachment and rejects header injection',()=>{
- const raw=invoiceEmail({from:'rent@example.com',to:fixture.tenant_email,number:fixture.invoice_number,pdf:renderInvoice(fixture)});
- const decoded=Buffer.from(raw,'base64url').toString();assert.match(decoded,/filename="INV-000001.pdf"/);assert.match(decoded,/Content-Transfer-Encoding: base64/);
- assert.throws(()=>invoiceEmail({from:'rent@example.com\r\nBcc: other@example.com',to:fixture.tenant_email,number:fixture.invoice_number,pdf:Buffer.from('x')}),/invalid/);
+test('email validation allows one recipient and rejects header injection and address lists',()=>{
+ assert.equal(validEmail('rent+invoice@example.com'),true);
+ for (const value of ['rent@example.com\r\nBcc: other@example.com','a@example.com,b@example.com','a@example.com\n',undefined]) assert.equal(validEmail(value),false);
 });
 test('n8n exports are inactive, wired to declared nodes and contain syntactically valid code',async()=>{
  const create=Object.getPrototypeOf(async function(){}).constructor;
@@ -23,12 +22,29 @@ test('n8n exports are inactive, wired to declared nodes and contain syntacticall
  }
 });
 
-test('exported n8n render node emits its linked PDF binary and a Gmail message',async()=>{
- const flow=JSON.parse(await readFile(new URL('../n8n/03-invoice.json',import.meta.url),'utf8'));
- const render=flow.nodes.find(n=>n.name==='Render invoice');
- const execute=new (Object.getPrototypeOf(async function(){}).constructor)('$input','$vars',render.parameters.jsCode);
- const [result]=await execute({all:()=>[{json:{job_id:'job',payment_id:'payment',lease_token:'lease',payload:fixture}}]}, {HOMERENTS_FROM_EMAIL:'rent@example.com'});
- assert.equal(result.json.ok,true);assert.equal(result.pairedItem.item,0);assert.equal(result.binary.pdf.mimeType,'application/pdf');
- assert.ok(Buffer.from(result.binary.pdf.data,'base64').toString().startsWith('%PDF-1.4'));
- assert.match(Buffer.from(result.json.raw,'base64url').toString(),/To: tenant@example.com/);
+const load=async (file='03-invoice.json')=>JSON.parse(await readFile(new URL(`../n8n/${file}`,import.meta.url),'utf8'));
+const executeCode=(flow,name,params,values)=>new (Object.getPrototypeOf(async function(){}).constructor)(...params,flow.nodes.find(n=>n.name===name).parameters.jsCode)(...values);
+test('the Gmail step gets the right recipient and matching PDF after the fence drops some items',async()=>{
+ const flow=await load();
+ const jobs=[fixture,{...fixture,tenant_email:'second@example.com',invoice_number:'INV-000002'},{...fixture,tenant_email:'invalid',invoice_number:'INV-000003'}].map((payload,i)=>({json:{job_id:`job-${i}`,payment_id:`payment-${i}`,lease_token:`lease-${i}`,payload}}));
+ const rendered=await executeCode(flow,'Render invoice',['$input'],[{all:()=>jobs}]);
+ assert.equal(rendered[0].json.ok,true); assert.equal(rendered[2].json.ok,false); assert.equal(rendered[2].binary,undefined);
+ const [prepared]=await executeCode(flow,'Prepare invoice email',['$input','$'],[{all:()=>[{json:{body:true}}]},name=>{assert.equal(name,'Render invoice');return {itemMatching:i=>{assert.equal(i,0);return rendered[1];}};}]);
+ assert.equal(prepared.pairedItem.item,0);assert.deepEqual(prepared.json,{to:'second@example.com',number:'INV-000002'});
+ assert.equal(prepared.binary.pdf.mimeType,'application/pdf');assert.equal(prepared.binary.pdf.fileName,'INV-000002.pdf');
+ assert.deepEqual(Buffer.from(prepared.binary.pdf.data,'base64'),renderInvoice(jobs[1].json.payload));
+ const send=flow.nodes.find(n=>n.name==='Email invoice');
+ assert.equal(send.type,'n8n-nodes-base.gmail');assert.equal(send.parameters.operation,'send');assert.equal(send.parameters.sendTo,'={{ $json.to }}');
+ assert.deepEqual(send.parameters.options.attachmentsUi.attachmentsBinary,[{property:'pdf'}]);assert.equal(send.retryOnFail,false);
+});
+test('only accepted Gmail sends are marked emailed; manager alerts use native Gmail too',async()=>{
+ const flow=await load(); const handler=await load('00-invoice-error-handler.json');
+ const route=flow.connections['Gmail accepted invoice'].main.map(branch=>branch[0].node);
+ assert.deepEqual(route,['Mark invoice emailed','Record mail error']);
+ const cond=flow.nodes.find(n=>n.name==='Gmail accepted invoice').parameters.conditions.conditions[0].leftValue;
+ const accepted=new Function('$json',`return (${cond.slice(4,-3)});`);
+ assert.equal(accepted({id:'gmail-id'}),true); for(const item of [{},{id:''},{error:'timeout'},{id:'gmail-id',error:'timeout'}])assert.equal(accepted(item),false);
+ for (const [exported,name] of [[flow,'Email manager'],[handler,'Send error summary']])assert.equal(exported.nodes.find(n=>n.name===name).type,'n8n-nodes-base.gmail');
+ const [alert]=await executeCode(handler,'Prepare failure summary',['$input','$vars'],[{first:()=>({json:{execution:{id:'123',lastNodeExecuted:'Claim invoices',error:'PRIVATE RAW DATA'}}})},{HOMERENTS_MANAGER_EMAIL:'manager@example.com'}]);
+ assert.equal(alert.json.to,'manager@example.com'); assert.match(alert.json.message,/123 failed at Claim invoices/); assert.doesNotMatch(alert.json.message,/PRIVATE RAW DATA/);
 });
