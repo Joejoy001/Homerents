@@ -30,7 +30,7 @@ before(async () => {
   grant usage on schema storage to anon,authenticated;
   grant select on storage.objects to anon,authenticated;
  `);
- for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
+ for (const file of ['20261212000100_schema.sql','20261212000200_access.sql','20261212000300_records.sql','20261212000400_manual_payments.sql','20261213053000_workspace_visibility.sql','20261213054000_finance_payments.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${file}`,import.meta.url),'utf8'));
  await db.exec(`
   insert into auth.users values ${[manager,admin,agent,ownerA,ownerB,noProfile].map(id=>`(${lit(id)})`).join(',')};
   insert into owners(id,name,email) values ('${orgA}','Owner Alpha','a@example.com'),('${orgB}','Owner Beta','b@example.com');
@@ -112,10 +112,10 @@ test('agent can change status and availability, but not labels or rent', async (
 test('owner cannot write their own unit', async () => {
  assert.deepEqual(await who(ownerA,`update public.units set status='rented' where id='${unitA}' returning id`),[]);
 });
-test('agent can enter pending cash through the RPC, but cannot enter transfer or edit payments directly', async () => {
+test('agent can file cash and transfer claims but cannot edit payments directly', async () => {
  const record=method=>`select public.record_manual_payment('${stayA}',1,'${method}','bank-17','${uuid(701)}') as id`;
  assert.equal((await who(agent,record('cash'))).length,1);
- await assert.rejects(who(agent,record('transfer')),denied);
+ assert.equal((await who(agent,record('transfer'))).length,1);
  await assert.rejects(who(agent,"update public.payments set status='paid' where reference='paid-b'"),denied);
  await assert.rejects(who(agent,`insert into public.payments(stay_id,unit_id,amount,total_charged,method,reference,entered_by) values ('${stayA}','${unitA}',1,1,'cash','manual','${agent}')`),denied);
  assert.deepEqual((await list(agent,'payments')).map(row=>row.method),['cash']);
@@ -233,8 +233,9 @@ test('cash confirmation atomically extends once, assigns an invoice, and enters 
  await root();const jobs=await q('select payload from public.invoice_jobs where payment_id=$1',[id]);assert.equal(jobs.length,1);assert.equal(jobs[0].payload.tenant_email,'alpha@example.com');assert.equal(jobs[0].payload.total,20000);
 }));
 
-test('transfer can be recorded and confirmed by staff, not by agent; bank references cannot be reused', async()=>paymentTransaction(async(actor)=>{
- await actor(admin);const id=await manual(stayA,'transfer',uuid(911),'bank-unique');
+test('agent can file and read their own transfer claim, only bank-verifying staff can confirm it', async()=>paymentTransaction(async(actor)=>{
+ await actor(agent);const id=await manual(stayA,'transfer',uuid(911),'bank-unique');
+ assert.deepEqual(await q("select status,invoice_number from public.payments where method='transfer'"),[{status:'pending',invoice_number:null}]);
  await db.exec('savepoint transfer_dupe');await assert.rejects(manual(stayA,'transfer',uuid(912),'BANK-UNIQUE'),{code:'23505'});await db.exec('rollback to savepoint transfer_dupe');
  await actor(agent);await db.exec('savepoint transfer_deny');await assert.rejects(confirm(id),denied);await db.exec('rollback to savepoint transfer_deny');
  await actor(admin);assert.equal(await confirm(id),id);assert.equal((await q('select confirmed_by_agent from public.payments where id=$1',[id]))[0].confirmed_by_agent,false);
@@ -292,3 +293,50 @@ test('collection snapshot is manager-only, sums net-of-fees rent and keeps pendi
  });
  assert.deepEqual(Object.fromEntries(Object.entries(totals).map(([key,value])=>[key,Number(value)])),{month_rent:32000,month_count:3,pending_rent:10000,pending_count:1});
 });
+
+test('overdue cycle starts use noon, daily and weekly boundaries, month end, and leap years',async()=>{
+ const cases=[
+  ['daily','2026-12-12 11:00Z','2026-12-12 11:00Z',0],['daily','2026-12-12 11:00Z','2026-12-12 11:00:01Z',1],
+  ['daily','2026-12-12 11:00Z','2026-12-13 11:00Z',2],['weekly','2026-12-12 11:00Z','2026-12-19 10:59Z',1],
+  ['weekly','2026-12-12 11:00Z','2026-12-19 11:00Z',2],['monthly','2027-01-31 11:00Z','2027-02-28 10:59Z',1],
+  ['monthly','2027-01-31 11:00Z','2027-02-28 11:00Z',2],['monthly','2027-01-31 11:00Z','2027-03-30 11:00Z',2],
+  ['monthly','2027-01-31 11:00Z','2027-03-31 11:00Z',3],['yearly','2028-02-29 11:00Z','2029-02-28 11:00Z',2],
+  ['yearly','2028-02-29 11:00Z','2032-02-28 11:00Z',4],['yearly','2028-02-29 11:00Z','2032-02-29 11:00Z',5],
+ ];
+ for(const [cycle,deadline,clock,expected] of cases) assert.equal((await q('select private.overdue_cycles($1,$2,$3) as n',[deadline,cycle,clock]))[0].n,expected,`${cycle} ${clock}`);
+});
+
+test('staff amount owed uses overdue active stays only and exposes no tenant data',async()=>paymentTransaction(async(actor,_service,root)=>{
+ await root();await q(`update public.stays set start_at=statement_timestamp()-interval '1 year',
+  expires_at=((date_trunc('day',statement_timestamp() at time zone 'Africa/Lagos')-interval '2 days') + interval '12 hours') at time zone 'Africa/Lagos'
+  where id=$1`,[stayA]);
+ await q(`update public.stays set status='upcoming' where id=$1`,[stayB]);
+ await actor(agent);
+ assert.deepEqual(await q('select * from public.staff_stay_amounts_owed()'),[{stay_id:stayA,cycles_owed:1,amount_owed:'10000.00'}]);
+ await actor(ownerA);await assert.rejects(q('select * from public.staff_stay_amounts_owed()'),denied);
+}));
+
+test('authorized resend uses separate audit job, reuses original invoice, and cannot be picked up by old workers',async()=>paymentTransaction(async(actor,service,root)=>{
+ const resend=id=>q('select public.request_invoice_resend($1) as id',[id]);
+ const rejected=async(fn,code)=>{await db.exec('savepoint denial');await assert.rejects(fn,{code});await db.exec('rollback to savepoint denial');};
+ const begin=job=>q('select public.invoice_begin_send($1,$2) as ok',[job.job_id,job.lease_token]);
+ const finish=job=>q('select public.invoice_finish($1,$2) as ok',[job.job_id,job.lease_token]);
+ const paid= id=>q('select invoice_number,invoice_sent_at,invoice_pdf_path,paid_at,period_end_at from public.payments where id=$1',[id]);
+ await actor(admin);const id=await manual(stayA,'cash',uuid(955));await confirm(id);
+ await rejected(()=>resend(id),'23514');await rejected(()=>q('select * from public.claim_invoice_jobs_v2()'),'42501');
+ await service();const [first]=await q('select * from public.claim_invoice_jobs_v2()');assert.equal(first.payload.resend,undefined);
+ assert.equal((await begin(first))[0].ok,true);assert.equal((await finish(first))[0].ok,true);
+ const original=await paid(id);const originalExpiry=await q('select expires_at from public.stays where id=$1',[stayA]);
+ for(const who of [agent,ownerA]){await actor(who);await rejected(()=>resend(id),'42501');}
+ await actor(admin);const [{id:jobId}]=await resend(id);await rejected(()=>resend(id),'23514');
+ await root();assert.deepEqual(await q('select actor_id,action from public.audit_events where entity_id=$1',[jobId]),[{actor_id:admin,action:'INSERT'}]);
+ await service();assert.deepEqual(await q('select * from public.claim_invoice_jobs()'),[]);
+ const [second]=await q('select * from public.claim_invoice_jobs_v2()');assert.equal(second.job_id,jobId);assert.deepEqual(second.payload,{...first.payload,resend:true});
+ assert.equal((await begin(second))[0].ok,true);
+ await q("select public.invoice_fail($1,$2,'Gmail timeout')",[second.job_id,second.lease_token]);
+ assert.deepEqual(await q('select * from public.claim_invoice_jobs_v2()'),[]);
+ await actor(manager);await rejected(()=>resend(id),'23514');
+ await service();assert.equal((await finish(second))[0].ok,true);assert.deepEqual(await paid(id),original);
+ assert.deepEqual(await q('select expires_at from public.stays where id=$1',[stayA]),originalExpiry);
+ await actor(admin);await rejected(()=>resend(id),'23514');
+}));

@@ -48,3 +48,16 @@ test('only accepted Gmail sends are marked emailed; manager alerts use native Gm
  const [alert]=await executeCode(handler,'Prepare failure summary',['$input','$vars'],[{first:()=>({json:{execution:{id:'123',lastNodeExecuted:'Claim invoices',error:'PRIVATE RAW DATA'}}})},{HOMERENTS_MANAGER_EMAIL:'manager@example.com'}]);
  assert.equal(alert.json.to,'manager@example.com'); assert.match(alert.json.message,/123 failed at Claim invoices/); assert.doesNotMatch(alert.json.message,/PRIVATE RAW DATA/);
 });
+
+test('resends bypass render and upload and attach the linked original stored PDF',async()=>{
+ const flow=await load();const toNode=Object.fromEntries(flow.nodes.map(node=>[node.name,node]));
+ assert.match(toNode['Claim invoices'].parameters.url,/claim_invoice_jobs_v2/);
+ assert.deepEqual(flow.connections['Resend original?'].main.map(links=>links[0].node),['Download original PDF','Save private PDF']);
+ const download=toNode['Download original PDF'].parameters;
+ assert.equal(download.method,'GET');assert.match(download.url,/\/storage\/v1\/object\/authenticated\/invoices\/payments\//);assert.equal(download.options.response.response.outputPropertyName,'pdf');
+ const [rendered]=await executeCode(flow,'Render invoice',['$input'],[{all:()=>[{json:{job_id:'resend',payment_id:'same-payment',lease_token:'fresh',payload:{tenant_email:fixture.tenant_email,invoice_number:fixture.invoice_number,resend:true}}}]}]);
+ assert.equal(rendered.json.resend,true);assert.equal(rendered.binary,undefined);
+ const original={id:'filesystem-v2:original',mimeType:'application/pdf',data:'filesystem-v2',fileName:'payment.pdf'};
+ const [email]=await executeCode(flow,'Prepare invoice email',['$input','$'],[{all:()=>[{}]},name=>({itemMatching:()=>name==='Render invoice'?rendered:{binary:{pdf:original}}})]);
+ assert.deepEqual(email.binary.pdf,{...original,fileName:fixture.invoice_number+'.pdf'});assert.equal(email.json.to,fixture.tenant_email);
+});

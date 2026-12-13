@@ -28,3 +28,7 @@ export async function readRecords({client,profile}:Awaited<ReturnType<typeof req
  const [owners,properties,units,occupants,stays,safeNames]=await Promise.all([list('owners'),list('properties'),list('units'),list('occupants'),list('stays'),profile.role==='owner'?fetchPages<{unit_id:string;tenant_name:string}>((from,to)=>client.rpc('owner_tenant_names').order('unit_id').range(from,to)):Promise.resolve([])]);
  return {owners,properties,units,occupants,stays,tenantNames:Object.fromEntries(safeNames.map(name=>[name.unit_id,name.tenant_name]))};
 }
+
+export function readStayAmountsOwed({client}:Awaited<ReturnType<typeof requireWorkspace>>){
+ return fetchPages<{stay_id:string;cycles_owed:number;amount_owed:number}>((from,to)=>client.rpc('staff_stay_amounts_owed').order('stay_id').range(from,to));
+}
