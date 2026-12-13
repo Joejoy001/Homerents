@@ -22,7 +22,7 @@ test('CSV rejects invalid enums, numeric precision and date strings',()=>{
 test('CSV rejects duplicate labels in a property regardless of case',()=>{
  assert.throws(()=>parseUnitImport(csv([row,row.replace('A-01','a-01')])),/duplicate/);
 });
-test('fixture SQL seeds 20 units, three owners and four cycles with safe emails; rerun fails safely',async()=>{
+test('fixture SQL seeds 20 units, three owners and four cycles with safe emails, sample payments and no invoice jobs',async()=>{
  const db=new PGlite();
  try {
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls; create schema auth; create schema storage; create table auth.users(id uuid primary key); create function auth.uid() returns uuid language sql as $$ select null::uuid $$; create table storage.buckets(id text primary key,name text,public boolean);`);
@@ -30,6 +30,11 @@ test('fixture SQL seeds 20 units, three owners and four cycles with safe emails;
   const seed=await readFile(new URL('../supabase/seed.sql',import.meta.url),'utf8');await db.exec(seed);
   const rows=(await db.query(`select (select count(*)::int from owners) as owners,(select count(*)::int from units) as units,(select count(distinct billing_cycle)::int from units) as cycles,(select count(*)::int from units where unit_type='shortlet') as shortlets,(select count(*)::int from occupants where email not like '%@example.com') as real_emails,(select count(*)::int from auth.users) as accounts`)).rows;
   assert.deepEqual(rows,[{owners:3,units:20,cycles:4,shortlets:6,real_emails:0,accounts:0}]);
+  assert.deepEqual((await db.query(`select status, count(*)::int as count from payments group by status order by status`)).rows,[{status:'pending',count:2},{status:'paid',count:3}]);
+  assert.deepEqual((await db.query(`select (select count(*)::int from invoice_jobs) as jobs,
+    (select count(*)::int from stays where status='active' and expires_at < timestamptz '2026-12-12 11:00:00Z') as overdue,
+    (select count(*)::int from payments where status='pending' and request_key is not null and billing_cycle_snapshot is not null) as validated`)).rows,[{jobs:0,overdue:1,validated:2}]);
+  assert.match(seed,/TRANSFER:DEMO-/);
   await assert.rejects(db.exec(seed),/empty test database/);
  }finally{await db.close();}
 });

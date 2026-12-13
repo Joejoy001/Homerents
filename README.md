@@ -29,7 +29,7 @@ Run `HOMERENTS_DEMO_PREVIEW=1 npm run dev`, then open `/records-preview` or foll
 
 ### Fake data for a fresh test database only
 
-`supabase/seed.sql` contains 3 owners, 3 properties and 20 units, including 6 shortlets over all four billing cycles. It creates no Auth accounts and uses `example.com` addresses. Do not seed production. After applying the migrations, follow your CLI's connection instructions and run `psql --single-transaction --set ON_ERROR_STOP=1 --file supabase/seed.sql` with the connection to the **test database** configured in your own terminal. The seed refuses to run if owners or occupants already exist. `npm run seed:generate` regenerates both the SQL and read-only demo fixture from `scripts/generate-seed.mjs`.
+`supabase/seed.sql` contains 3 owners, 3 properties and 20 units, including 6 shortlets over all four billing cycles, plus 3 historical paid samples and 2 pending claims. One active stay is overdue at the fictional demo date (12 Dec 2026, Lagos); overdue is a stay condition, not a payment status. It creates no Auth accounts, invoices, or invoice jobs, and uses `example.com` addresses. Keep the n8n worker stopped when changing fixture payments; never use these addresses for a delivery test. Do not seed production. After applying the migrations, follow your CLI's connection instructions and run `psql --single-transaction --set ON_ERROR_STOP=1 --file supabase/seed.sql` with the connection to the **test database** configured in your own terminal. The seed refuses to run if owners or occupants already exist. `npm run seed:generate` regenerates both the SQL and read-only demo fixture from `scripts/generate-seed.mjs`.
 
 ## Stage 3 manual payments
 

@@ -90,8 +90,19 @@ test('owner rent and repairs projections exclude other owners and private metada
  assert.equal(repairs.length,1); assert.equal(repairs[0].unit_id,unitA); assert.ok(!('receipt_path' in repairs[0]));
  assert.deepEqual(await list(ownerA,'payments'),[]); assert.deepEqual(await list(ownerA,'repairs'),[]);
 });
+test('both owners are limited to their own paid rent and never see invoice identifiers',async()=>{
+ for(const [owner,expected] of [[ownerA,unitA],[ownerB,unitB]]){
+  const rent=await who(owner,'select * from public.owner_paid_rent()');
+  assert.deepEqual(rent.map(r=>r.unit_id),[expected]);
+  assert.deepEqual(Object.keys(rent[0]).sort(),['amount','paid_at','unit_id']);
+  assert.deepEqual(await who(owner,'select invoice_number,invoice_pdf_path,invoice_sent_at from public.payments'),[]);
+  await assert.rejects(who(owner,'select * from public.invoice_jobs'),denied);
+ }
+});
 test('agent cannot read payouts or statements despite existing rows', async () => {
  assert.deepEqual(await list(agent,'payouts'),[]); assert.deepEqual(await list(agent,'statements'),[]);
+ assert.ok((await list(manager,'payouts')).length>0 && (await list(manager,'statements')).length>0);
+ await assert.rejects(who(agent,"update public.statements set pdf_path='statements/fake.pdf'"),denied);
 });
 test('agent can change status and availability, but not labels or rent', async () => {
  assert.deepEqual(await who(agent,`update public.units set status='under_fixing',available_from='2026-12-20' where id='${unitA}' returning status`),[{status:'under_fixing'}]);
